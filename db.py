@@ -665,3 +665,218 @@ def insert_tb_theme(list_theme, verbose: bool = False) -> bool:
         return False
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ============================================================
+# 호가 테이블 생성 및 저장/조회
+# ============================================================
+
+def create_tb_hoga(verbose: bool = False) -> bool:
+    """1~10차 매도/매수 호가 및 잔량 테이블(tb_hoga)을 생성합니다."""
+    col_defs = ",\n            ".join(
+        f"offer{i} BIGINT, offer_rem{i} BIGINT, bid{i} BIGINT, bid_rem{i} BIGINT"
+        for i in range(1, 11)
+    )
+    sql = f"""
+        CREATE TABLE IF NOT EXISTS tb_hoga (
+            code VARCHAR(6) PRIMARY KEY,
+            {col_defs},
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_hoga_updated_at ON tb_hoga (updated_at)"
+            ))
+        if verbose:
+            print("PostgreSQL: tb_hoga 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_hoga 생성 오류: {e}")
+        return False
+
+
+def _normalize_hoga_row(code: str, data: dict) -> dict:
+    c = str(code).zfill(6)
+    row = {"code": c}
+    for i in range(1, 11):
+        for prefix in ("offer", "offer_rem", "bid", "bid_rem"):
+            key = f"{prefix}{i}"
+            val = data.get(key, 0)
+            if val is None or val == "":
+                row[key] = 0
+            else:
+                try:
+                    row[key] = int(str(val).replace(",", "").strip())
+                except (TypeError, ValueError):
+                    row[key] = 0
+    return row
+
+
+def upsert_hoga(code, data: dict, verbose: bool = False) -> bool:
+    """10단계 호가 데이터를 단건 저장/갱신합니다."""
+    if not isinstance(data, dict) or not data:
+        return False
+
+    try:
+        if not create_tb_hoga(verbose=verbose):
+            return False
+
+        row = _normalize_hoga_row(code, data)
+        hoga_cols = []
+        for i in range(1, 11):
+            hoga_cols.extend([f"offer{i}", f"offer_rem{i}", f"bid{i}", f"bid_rem{i}"])
+
+        insert_cols = ", ".join(["code"] + hoga_cols + ["updated_at"])
+        insert_vals = ", ".join([":code"] + [f":{col}" for col in hoga_cols] + ["CURRENT_TIMESTAMP"])
+        update_set = ", ".join([f"{col} = EXCLUDED.{col}" for col in hoga_cols] + ["updated_at = CURRENT_TIMESTAMP"])
+
+        sql = text(f"""
+            INSERT INTO tb_hoga ({insert_cols})
+            VALUES ({insert_vals})
+            ON CONFLICT (code)
+            DO UPDATE SET {update_set}
+        """)
+
+        with engine.begin() as conn:
+            conn.execute(sql, row)
+
+        if verbose:
+            print(f"PostgreSQL: tb_hoga 저장 완료 [{row['code']}]")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_hoga 단건 저장 오류: {e}")
+        return False
+
+
+def upsert_hoga_bulk(bulk_data, verbose: bool = False) -> bool:
+    """10단계 호가 데이터를 일괄 저장/갱신합니다."""
+    if not bulk_data:
+        return False
+
+    try:
+        if not create_tb_hoga(verbose=verbose):
+            return False
+
+        rows = []
+        for item in bulk_data:
+            if not isinstance(item, dict):
+                continue
+            code = item.get("code") or item.get("shcode")
+            if not code:
+                continue
+            rows.append(_normalize_hoga_row(code, item))
+
+        if not rows:
+            return False
+
+        hoga_cols = []
+        for i in range(1, 11):
+            hoga_cols.extend([f"offer{i}", f"offer_rem{i}", f"bid{i}", f"bid_rem{i}"])
+
+        insert_cols = ", ".join(["code"] + hoga_cols + ["updated_at"])
+        insert_vals = ", ".join([":code"] + [f":{col}" for col in hoga_cols] + ["CURRENT_TIMESTAMP"])
+        update_set = ", ".join([f"{col} = EXCLUDED.{col}" for col in hoga_cols] + ["updated_at = CURRENT_TIMESTAMP"])
+
+        sql = text(f"""
+            INSERT INTO tb_hoga ({insert_cols})
+            VALUES ({insert_vals})
+            ON CONFLICT (code)
+            DO UPDATE SET {update_set}
+        """)
+
+        with engine.begin() as conn:
+            conn.execute(sql, rows)
+
+        if verbose:
+            print(f"PostgreSQL: tb_hoga 일괄 저장 완료 ({len(rows):,}건)")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_hoga 일괄 저장 오류: {e}")
+        return False
+
+
+def select_hoga(code):
+    """특정 종목의 호가 데이터를 딕셔너리로 조회합니다."""
+    c = str(code).zfill(6)
+    cols = ", ".join([f"offer{i}, offer_rem{i}, bid{i}, bid_rem{i}" for i in range(1, 11)])
+    sql = text(f"""
+        SELECT code, {cols}, updated_at
+        FROM tb_hoga
+        WHERE code = :code
+    """)
+
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(sql, {"code": c}).mappings().first()
+            return dict(row) if row else None
+    except Exception as e:
+        print(f"PostgreSQL tb_hoga 조회 오류 [{c}]: {e}")
+        return None
+
+
+def select_st_hoga(mode: str):
+    """잔량 비율 조건(buy / sell / 그 외)에 맞는 종목 호가 목록을 조회합니다."""
+    buy_condition = """
+        bid_rem1 > 500 AND
+        (bid_rem1 / 10.0) > offer_rem1 AND (bid_rem1 / 10.0) > offer_rem2 AND
+        (bid_rem1 / 10.0) > offer_rem3 AND (bid_rem1 / 10.0) > offer_rem4 AND
+        (bid_rem1 / 10.0) > offer_rem5 AND
+        (bid_rem2 / 5.0) > offer_rem1 AND (bid_rem2 / 5.0) > offer_rem2 AND
+        (bid_rem2 / 5.0) > offer_rem3 AND (bid_rem2 / 5.0) > offer_rem4 AND
+        (bid_rem2 / 5.0) > offer_rem5
+    """
+
+    sell_condition = """
+        offer_rem1 > 500 AND
+        (offer_rem1 / 10.0) > bid_rem1 AND (offer_rem1 / 10.0) > bid_rem2 AND
+        (offer_rem1 / 10.0) > bid_rem3 AND (offer_rem1 / 10.0) > bid_rem4 AND
+        (offer_rem1 / 10.0) > bid_rem5 AND
+        (offer_rem2 / 5.0) > bid_rem1 AND (offer_rem2 / 5.0) > bid_rem2 AND
+        (offer_rem2 / 5.0) > bid_rem3 AND (offer_rem2 / 5.0) > bid_rem4 AND
+        (offer_rem2 / 5.0) > bid_rem5
+    """
+
+    if mode == "buy":
+        filter_sql = f"WHERE ({buy_condition})"
+    elif mode == "sell":
+        filter_sql = f"WHERE ({sell_condition})"
+    else:
+        filter_sql = f"WHERE NOT ({buy_condition}) AND NOT ({sell_condition})"
+
+    all_rem_cols = [f"offer_rem{i}" for i in range(1, 11)] + [f"bid_rem{i}" for i in range(1, 11)]
+    cols = ", ".join([f"offer{i}, offer_rem{i}, bid{i}, bid_rem{i}" for i in range(1, 11)])
+
+    sql = text(f"""
+        SELECT
+            a.code,
+            b."종목명" AS name,
+            {cols},
+            TO_CHAR(a.updated_at, 'HH24:MI:SS') AS updated_at,
+            GREATEST({', '.join(all_rem_cols)}) AS max_rem
+        FROM tb_hoga a
+        INNER JOIN tb_kospi b ON a.code = b."코드"
+        {filter_sql}
+        ORDER BY max_rem DESC NULLS LAST, a.code
+    """)
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(sql).mappings().all()
+            return [dict(r) for r in rows]
+    except Exception as e:
+        print(f"PostgreSQL select_st_hoga 조회 오류: {e}")
+        return []

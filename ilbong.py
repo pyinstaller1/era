@@ -3,21 +3,23 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
+import numpy as np
 import pandas as pd
 import requests
 from key import CONFIG
+import db as db_mod
+from db import create_tb_ilbong, insert_tb_ilbong, select_tb_kospi_name
 
 MODE = "paper"
 BASE_URL = CONFIG[MODE]["URL"]
 APP_KEY = CONFIG[MODE]["APP_KEY"]
 APP_SECRET = CONFIG[MODE]["APP_SECRET"]
-TARGET_ROWS = 500
+CODE = "005930"
+DAYS = 500
+STOCK_LIMIT = 300
 TOKEN_FILE = Path(f"token_{MODE}.json")
 TOKEN = None
-
-KOSPI_300 = [
-    ("005930", "삼성전자"),
-]
+MARKET_DIV = "UN"
 
 API_DAILY = "/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice"
 TR_DAILY = "FHKST03010100"
@@ -40,28 +42,43 @@ TB_ILBONG_COLS = [
 ]
 
 
-def get_token(force_refresh=False):
+def get_token():
     global TOKEN
-    if not force_refresh and TOKEN:
+    if TOKEN:
         return TOKEN
-    if not force_refresh and TOKEN_FILE.exists():
+    if TOKEN_FILE.exists():
         saved = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
         if saved.get("access_token") and time.time() < saved.get("expires_at", 0) - 60:
             TOKEN = saved["access_token"]
             return TOKEN
-    r = requests.post(BASE_URL + "/oauth2/tokenP", json={"grant_type": "client_credentials", "appkey": APP_KEY, "appsecret": APP_SECRET}, timeout=30)
-    if not r.ok:
-        r.raise_for_status()
+    r = requests.post(
+        BASE_URL + "/oauth2/tokenP",
+        json={"grant_type": "client_credentials", "appkey": APP_KEY, "appsecret": APP_SECRET},
+        timeout=30,
+    )
+    r.raise_for_status()
     data = r.json()
     expires_in = int(data.get("expires_in", 86400))
     TOKEN = data["access_token"]
-    TOKEN_FILE.write_text(json.dumps({"access_token": TOKEN, "expires_at": time.time() + expires_in}), encoding="utf-8")
+    TOKEN_FILE.write_text(
+        json.dumps({"access_token": TOKEN, "expires_at": time.time() + expires_in}),
+        encoding="utf-8",
+    )
+    print("토큰 발급 완료")
     return TOKEN
 
 
 def kis_get(path, tr_id, params, tr_cont=""):
     token = get_token()
-    headers = {"content-type": "application/json", "authorization": f"Bearer {token}", "appkey": APP_KEY, "appsecret": APP_SECRET, "tr_id": tr_id, "tr_cont": tr_cont, "custtype": "P"}
+    headers = {
+        "content-type": "application/json",
+        "authorization": f"Bearer {token}",
+        "appkey": APP_KEY,
+        "appsecret": APP_SECRET,
+        "tr_id": tr_id,
+        "tr_cont": tr_cont,
+        "custtype": "P",
+    }
     r = requests.get(BASE_URL + path, headers=headers, params=params, timeout=30)
     r.raise_for_status()
     data = r.json()
@@ -70,68 +87,158 @@ def kis_get(path, tr_id, params, tr_cont=""):
     return data, r.headers
 
 
-def _prev_ymd(ymd):
-    return (datetime.strptime(str(ymd)[:8], "%Y%m%d") - timedelta(days=1)).strftime("%Y%m%d")
-
-
-def _to_date_str(val):
-    s = str(val).replace("-", "")[:8]
-    return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 and s.isdigit() else str(val)
-
-
-def _to_num(series):
-    return pd.to_numeric(series.astype(str).str.replace(",", "").str.strip(), errors="coerce")
-
-
-def _paged_collect(path, tr_id, out_key, base_params, date_key, target_rows=TARGET_ROWS, sleep_sec=0.08):
-    rows, seen, cur_date = [], set(), datetime.now().strftime("%Y%m%d")
-    while len(rows) < target_rows:
-        params = dict(base_params, **{date_key: cur_date})
+def request_with_retry(path, tr_id, params, retries=2, retry_wait=1.0):
+    last_err = None
+    for attempt in range(retries + 1):
         try:
-            data, _ = kis_get(path, tr_id, params)
+            return kis_get(path, tr_id, params)
+        except requests.HTTPError as e:
+            last_err = e
+            status = e.response.status_code if e.response is not None else None
+            if status == 500 and attempt < retries:
+                time.sleep(retry_wait)
+                continue
+            raise
+        except Exception as e:
+            last_err = e
+            raise
+    raise last_err
+
+
+def resolve_days(days=None):
+    val = DAYS if days is None else days
+    return max(1, int(val))
+
+
+def resolve_fetch_rows(days=None):
+    req_days = resolve_days(days)
+    # 이평(120)·일목(52+25)·EMA 등 지표 계산을 위한 최소 과거 버퍼 확보
+    return min(max(DAYS, req_days + 150), max(req_days + 150, 200))
+
+
+def fetch_rows_once(path, tr_id, out_key, base_params, date_key, max_rows=None, allow_partial_500=False):
+    limit_rows = DAYS if max_rows is None else max(1, int(max_rows))
+    rows = []
+    seen = set()
+    end_date = datetime.now().strftime("%Y%m%d")
+    had_error = False
+    while len(rows) < limit_rows:
+        params = dict(base_params, **{date_key: end_date})
+        try:
+            data, _ = request_with_retry(path, tr_id, params)
+        except requests.HTTPError as e:
+            if allow_partial_500 and e.response is not None and e.response.status_code == 500:
+                had_error = True
+                break
+            raise
         except Exception:
-            if tr_id == TR_SHORT and rows:
+            if allow_partial_500 and rows:
+                had_error = True
                 break
             raise
         items = data.get(out_key, [])
         if not items:
             break
-        added = 0
-        for it in items:
-            d = str(it.get("stck_bsop_date", ""))
-            if d and d not in seen:
-                seen.add(d)
-                rows.append(it)
-                added += 1
-                if len(rows) >= target_rows:
-                    break
-        if added == 0:
+        new_rows = [r for r in items if str(r.get("stck_bsop_date", "")) not in seen]
+        if not new_rows:
             break
-        nxt = _prev_ymd(rows[-1]["stck_bsop_date"])
-        if nxt >= cur_date:
+        for r in new_rows:
+            seen.add(str(r["stck_bsop_date"]))
+        rows.extend(new_rows)
+        rows = rows[:limit_rows]
+        prev_date = (
+            datetime.strptime(str(rows[-1]["stck_bsop_date"])[:8], "%Y%m%d") - timedelta(days=1)
+        ).strftime("%Y%m%d")
+        if prev_date >= end_date:
             break
-        cur_date = nxt
-        time.sleep(sleep_sec)
+        end_date = prev_date
+        time.sleep(0.1)
     df = pd.DataFrame(rows)
     if not df.empty and "stck_bsop_date" in df.columns:
-        df = df.drop_duplicates(subset=["stck_bsop_date"]).sort_values("stck_bsop_date", ascending=False).head(target_rows).reset_index(drop=True)
+        df = (
+            df.drop_duplicates(subset=["stck_bsop_date"])
+            .sort_values("stck_bsop_date", ascending=False)
+            .head(limit_rows)
+            .reset_index(drop=True)
+        )
+    df.attrs["had_error"] = had_error
     return df
 
 
-def get_ilbong(code):
-    return _paged_collect(API_DAILY, TR_DAILY, "output2", {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code, "FID_INPUT_DATE_1": "19900101", "FID_PERIOD_DIV_CODE": "D", "FID_ORG_ADJ_PRC": "0"}, "FID_INPUT_DATE_2")
+def fetch_rows(path, tr_id, out_key, base_params, date_key, max_rows=None, allow_partial_500=False):
+    df = fetch_rows_once(
+        path,
+        tr_id,
+        out_key,
+        dict(base_params, FID_COND_MRKT_DIV_CODE=MARKET_DIV),
+        date_key,
+        max_rows=max_rows,
+        allow_partial_500=allow_partial_500,
+    )
+    if df.empty and MARKET_DIV != "J":
+        fallback = fetch_rows_once(
+            path,
+            tr_id,
+            out_key,
+            dict(base_params, FID_COND_MRKT_DIV_CODE="J"),
+            date_key,
+            max_rows=max_rows,
+            allow_partial_500=allow_partial_500,
+        )
+        if not fallback.empty:
+            return fallback
+    return df
 
 
-def get_investor(code):
-    return _paged_collect(API_INVESTOR, TR_INVESTOR, "output2", {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code, "FID_ORG_ADJ_PRC": "", "FID_ETC_CLS_CODE": ""}, "FID_INPUT_DATE_1")
+def fetch_ilbong_api(code=None, days=None):
+    c = str(code or CODE).zfill(6)
+    max_rows = resolve_fetch_rows(days)
+    params = {
+        "FID_INPUT_ISCD": c,
+        "FID_INPUT_DATE_1": "19900101",
+        "FID_PERIOD_DIV_CODE": "D",
+        "FID_ORG_ADJ_PRC": "0",
+    }
+    return fetch_rows(API_DAILY, TR_DAILY, "output2", params, "FID_INPUT_DATE_2", max_rows=max_rows)
 
 
-def get_program(code):
-    return _paged_collect(API_PROGRAM, TR_PROGRAM, "output", {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code}, "FID_INPUT_DATE_1")
+def get_investor(code=None, days=None):
+    c = str(code or CODE).zfill(6)
+    max_rows = resolve_fetch_rows(days)
+    params = {"FID_INPUT_ISCD": c, "FID_ORG_ADJ_PRC": "", "FID_ETC_CLS_CODE": ""}
+    return fetch_rows(
+        API_INVESTOR, TR_INVESTOR, "output2", params, "FID_INPUT_DATE_1",
+        max_rows=max_rows, allow_partial_500=True,
+    )
 
 
-def get_short(code, start_date):
-    return _paged_collect(API_SHORT, TR_SHORT, "output2", {"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": code, "FID_INPUT_DATE_1": start_date}, "FID_INPUT_DATE_2")
+def get_program(code=None, days=None):
+    c = str(code or CODE).zfill(6)
+    max_rows = resolve_fetch_rows(days)
+    params = {"FID_INPUT_ISCD": c}
+    return fetch_rows(
+        API_PROGRAM, TR_PROGRAM, "output", params, "FID_INPUT_DATE_1",
+        max_rows=max_rows, allow_partial_500=True,
+    )
+
+
+def get_short(start_date, end_date, code=None, days=None):
+    c = str(code or CODE).zfill(6)
+    max_rows = resolve_fetch_rows(days)
+    params = {"FID_INPUT_ISCD": c, "FID_INPUT_DATE_1": start_date}
+    return fetch_rows(
+        API_SHORT, TR_SHORT, "output2", params, "FID_INPUT_DATE_2",
+        max_rows=max_rows, allow_partial_500=True,
+    )
+
+
+def fmt_date(v):
+    s = str(v).replace("-", "")[:8]
+    return f"{s[:4]}-{s[4:6]}-{s[6:8]}" if len(s) == 8 and s.isdigit() else str(v)
+
+
+def to_num(s):
+    return pd.to_numeric(s.astype(str).str.replace(",", "").str.strip(), errors="coerce")
 
 
 def normalize_date(df, name):
@@ -140,95 +247,291 @@ def normalize_date(df, name):
     date_col = next((c for c in ("stck_bsop_date", "bsop_date", "trd_date", "date") if c in df.columns), None)
     if date_col is None:
         return pd.DataFrame(columns=["date"])
-    out = df.copy()
-    out["date"] = out[date_col].map(_to_date_str)
-    out = out.drop_duplicates(subset=["date"])
+    df = df.copy()
+    df["date"] = df[date_col].map(fmt_date)
+    df = df.drop_duplicates(subset=["date"])
 
     if name == "investor":
-        mapping = {"개인": "prsn_ntby_qty", "외국인": "frgn_ntby_qty", "기관": "orgn_ntby_qty", "연기금": "fund_ntby_qty", "사모펀드": "pe_fund_ntby_vol"}
+        col_map = {
+            "개인": "prsn_ntby_qty",
+            "외국인": "frgn_ntby_qty",
+            "기관": "orgn_ntby_qty",
+            "연기금": "fund_ntby_qty",
+            "사모펀드": "pe_fund_ntby_vol",
+        }
     elif name == "program":
-        pgm_src = next((c for c in ("whol_smtn_ntby_qty", "prgm_trd_ntby_qty", "ntby_qty") if c in out.columns), None)
-        mapping = {"프로그램": pgm_src} if pgm_src else {}
+        src = next((c for c in ("whol_smtn_ntby_qty", "prgm_trd_ntby_qty", "ntby_qty") if c in df.columns), None)
+        col_map = {"프로그램": src} if src else {}
     elif name == "short":
-        mapping = {"공매도수량": "ssts_cntg_qty", "공매도대금": "ssts_tr_pbmn"}
+        col_map = {"공매도수량": "ssts_cntg_qty", "공매도대금": "ssts_tr_pbmn"}
     else:
         return pd.DataFrame(columns=["date"])
 
-    res = pd.DataFrame({"date": out["date"]})
-    for target_col, src_col in mapping.items():
-        res[target_col] = _to_num(out[src_col]) if src_col in out.columns else None
-    return res
+    out = pd.DataFrame({"date": df["date"]})
+    for col, src in col_map.items():
+        out[col] = to_num(df[src]) if src in df.columns else None
+    return out
 
 
-def merge_by_date(code, daily, investor=None, program=None, short=None):
-    base = daily.copy()
-    base["date"] = base["stck_bsop_date"].map(_to_date_str)
+def get_ilbong_rsi(ilbong, tail_n=None):
+    if not ilbong:
+        return []
+
+    ilbong.sort(key=lambda row: row["date"])
+
+    df = pd.DataFrame(ilbong)
+    df["high"] = pd.to_numeric(df["high"])
+    df["low"] = pd.to_numeric(df["low"])
+    df["close"] = pd.to_numeric(df["close"])
+
+    df["ma5"] = df["close"].rolling(window=5).mean()
+    df["ma20"] = df["close"].rolling(window=20).mean()
+    df["ma60"] = df["close"].rolling(window=60).mean()
+    df["ma120"] = df["close"].rolling(window=120).mean()
+
+    closes = df["close"]
+
+    N_rsi = 14
+    delta = closes.diff()
+    u = delta.apply(lambda x: x if x > 0 else 0)
+    d = delta.apply(lambda x: -x if x < 0 else 0)
+
+    df["au"] = u.ewm(com=N_rsi - 1, adjust=False).mean()
+    df["ad"] = d.ewm(com=N_rsi - 1, adjust=False).mean()
+    df["rsi14"] = 100 * df["au"] / (df["au"] + df["ad"])
+
+    ema_short, ema_long, signal_n = 12, 26, 9
+    df["ema12"] = closes.ewm(span=ema_short, adjust=False).mean()
+    df["ema26"] = closes.ewm(span=ema_long, adjust=False).mean()
+    df["macd"] = df["ema12"] - df["ema26"]
+    df["macd9"] = df["macd"].ewm(span=signal_n, adjust=False).mean()
+
+    N_bol = 20
+    df["ma20_bol"] = closes.rolling(window=N_bol).mean()
+    stddev_20 = closes.rolling(window=N_bol).std()
+    df["bol_u"] = df["ma20_bol"] + stddev_20 * 2
+    df["bol_l"] = df["ma20_bol"] - stddev_20 * 2
+
+    df["bol_width"] = df["bol_u"] - df["bol_l"]
+    bol_mean = df["bol_width"].mean()
+
+    df["bol_size"] = np.where(
+        df["bol_u"].isna(),
+        None,
+        np.where(df["bol_width"] > bol_mean * 1.5, "Big", "Small"),
+    )
+    df["bol_dolpa"] = np.where(
+        df["bol_u"].isna(),
+        None,
+        np.where(
+            df["close"] > df["bol_u"],
+            "상향돌파",
+            np.where(df["close"] < df["bol_l"], "하향돌파", "보통"),
+        ),
+    )
+
+    high_26 = df["high"].rolling(window=26).max()
+    low_26 = df["low"].rolling(window=26).min()
+    kijun = (high_26 + low_26) / 2
+
+    high_9 = df["high"].rolling(window=9).max()
+    low_9 = df["low"].rolling(window=9).min()
+    tenkan = (high_9 + low_9) / 2
+
+    df["ilmok_a"] = ((kijun + tenkan) / 2).shift(25)
+    high_52 = df["high"].rolling(window=52).max()
+    low_52 = df["low"].rolling(window=52).min()
+    df["ilmok_b"] = ((high_52 + low_52) / 2).shift(25)
+
+    df["ilmok_yang"] = np.where(
+        df["ilmok_a"].isna() | df["ilmok_b"].isna(),
+        None,
+        np.where(df["ilmok_a"] > df["ilmok_b"], "양운", "음운"),
+    )
+
+    nan_condition = df["ilmok_a"].isna() | df["ilmok_b"].isna()
+    df["ilmok_dolpa"] = np.where(
+        nan_condition,
+        None,
+        np.where(
+            (df["high"] > df["ilmok_a"]) & (df["high"] > df["ilmok_b"]),
+            "상향돌파",
+            np.where(
+                (df["low"] < df["ilmok_a"]) & (df["low"] < df["ilmok_b"]),
+                "하향돌파",
+                np.where(
+                    ((df["low"] > df["ilmok_a"]) & (df["low"] < df["ilmok_b"]))
+                    | ((df["low"] < df["ilmok_a"]) & (df["low"] > df["ilmok_b"]))
+                    | ((df["high"] > df["ilmok_a"]) & (df["high"] < df["ilmok_b"]))
+                    | ((df["high"] < df["ilmok_a"]) & (df["high"] > df["ilmok_b"])),
+                    "구름내부",
+                    "보통",
+                ),
+            ),
+        ),
+    )
+
+    if tail_n is not None and tail_n > 0:
+        target_ilbong = ilbong[-tail_n:]
+        start_idx = len(df) - tail_n
+    else:
+        target_ilbong = ilbong
+        start_idx = 0
+
+    for i, row in enumerate(target_ilbong):
+        df_idx = start_idx + i
+        if df_idx < 0 or df_idx >= len(df):
+            continue
+
+        row["ma5"] = round(df["ma5"].iloc[df_idx], 2) if pd.notna(df["ma5"].iloc[df_idx]) else None
+        row["ma20"] = round(df["ma20"].iloc[df_idx], 2) if pd.notna(df["ma20"].iloc[df_idx]) else None
+        row["ma60"] = round(df["ma60"].iloc[df_idx], 2) if pd.notna(df["ma60"].iloc[df_idx]) else None
+        row["ma120"] = round(df["ma120"].iloc[df_idx], 2) if pd.notna(df["ma120"].iloc[df_idx]) else None
+        row["ema26"] = round(df["ema26"].iloc[df_idx], 4) if pd.notna(df["ema26"].iloc[df_idx]) else None
+        row["rsi14"] = round(df["rsi14"].iloc[df_idx], 4) if pd.notna(df["rsi14"].iloc[df_idx]) else None
+        row["macd"] = round(df["macd"].iloc[df_idx], 4) if pd.notna(df["macd"].iloc[df_idx]) else None
+        row["macd9"] = round(df["macd9"].iloc[df_idx], 4) if pd.notna(df["macd9"].iloc[df_idx]) else None
+        row["bol_u"] = round(df["bol_u"].iloc[df_idx], 2) if pd.notna(df["bol_u"].iloc[df_idx]) else None
+        row["bol_l"] = round(df["bol_l"].iloc[df_idx], 2) if pd.notna(df["bol_l"].iloc[df_idx]) else None
+        row["bol_size"] = df["bol_size"].iloc[df_idx] if pd.notna(df["bol_size"].iloc[df_idx]) else None
+        row["bol_dolpa"] = df["bol_dolpa"].iloc[df_idx] if pd.notna(df["bol_dolpa"].iloc[df_idx]) else None
+        row["ilmok_a"] = round(df["ilmok_a"].iloc[df_idx], 2) if pd.notna(df["ilmok_a"].iloc[df_idx]) else None
+        row["ilmok_b"] = round(df["ilmok_b"].iloc[df_idx], 2) if pd.notna(df["ilmok_b"].iloc[df_idx]) else None
+        row["ilmok_yang"] = (
+            df["ilmok_yang"].iloc[df_idx]
+            if pd.notna(df["ilmok_yang"].iloc[df_idx]) and df["ilmok_yang"].iloc[df_idx] != "?"
+            else None
+        )
+        row["ilmok_dolpa"] = (
+            df["ilmok_dolpa"].iloc[df_idx]
+            if pd.notna(df["ilmok_dolpa"].iloc[df_idx]) and df["ilmok_dolpa"].iloc[df_idx] != "?"
+            else None
+        )
+
+    return target_ilbong
+
+
+def merge_by_date(ilbong, investor=None, program=None, short=None, code=None, days=None):
+    c = str(code or CODE).zfill(6)
+    req_days = resolve_days(days)
+    base = ilbong.copy()
+    base["date"] = base["stck_bsop_date"].map(fmt_date)
     base = base.drop_duplicates(subset=["date"])
 
     df = pd.DataFrame({
-        "code": str(code).zfill(6),
+        "code": c,
         "date": base["date"],
-        "open": _to_num(base.get("stck_oprc", pd.Series(dtype="object"))),
-        "high": _to_num(base.get("stck_hgpr", pd.Series(dtype="object"))),
-        "low": _to_num(base.get("stck_lwpr", pd.Series(dtype="object"))),
-        "close": _to_num(base.get("stck_clpr", pd.Series(dtype="object"))),
-        "volume": _to_num(base.get("acml_vol", pd.Series(dtype="object"))),
+        "open": to_num(base.get("stck_oprc", pd.Series(dtype="object"))),
+        "high": to_num(base.get("stck_hgpr", pd.Series(dtype="object"))),
+        "low": to_num(base.get("stck_lwpr", pd.Series(dtype="object"))),
+        "close": to_num(base.get("stck_clpr", pd.Series(dtype="object"))),
+        "volume": to_num(base.get("acml_vol", pd.Series(dtype="object"))),
     })
 
     for name, other in [("investor", investor), ("program", program), ("short", short)]:
-        norm = normalize_date(other, name)
-        if not norm.empty:
-            df = df.merge(norm, on="date", how="left")
+        normalized = normalize_date(other, name)
+        if not normalized.empty:
+            df = df.merge(normalized, on="date", how="left")
 
     for col in TB_ILBONG_COLS:
         if col not in df.columns:
             df[col] = None
 
-    return df[TB_ILBONG_COLS].sort_values("date").reset_index(drop=True)
+    df = df[TB_ILBONG_COLS].sort_values("date").reset_index(drop=True)
+    rows = get_ilbong_rsi(df.to_dict("records"), tail_n=req_days)
+    return pd.DataFrame(rows)[TB_ILBONG_COLS]
 
 
-def collect_one(code):
-    c = str(code).zfill(6)
-    ilbong = get_ilbong(c)
+def set_ilbong(code=None, name="", days=None, save_db=True):
+    c = str(code or CODE).zfill(6)
+    req_days = resolve_days(days)
+    ilbong = fetch_ilbong_api(c, days=req_days)
     if ilbong.empty:
-        return pd.DataFrame(columns=TB_ILBONG_COLS), "일봉 0건"
+        return pd.DataFrame(columns=TB_ILBONG_COLS), "일봉 0건 (일봉오류)"
     start_date = ilbong.iloc[-1]["stck_bsop_date"]
+    end_date = ilbong.iloc[0]["stck_bsop_date"]
     investor = program = short = pd.DataFrame()
     errs = []
     with ThreadPoolExecutor(max_workers=3) as ex:
-        f_inv = ex.submit(get_investor, c)
-        f_pgm = ex.submit(get_program, c)
-        f_sht = ex.submit(get_short, c, start_date)
-        for label, fut, target in [("투자자", f_inv, "inv"), ("프로그램", f_pgm, "pgm"), ("공매도", f_sht, "sht")]:
+        f_inv = ex.submit(get_investor, c, req_days)
+        f_pgm = ex.submit(get_program, c, req_days)
+        f_sht = ex.submit(get_short, start_date, end_date, c, req_days)
+        for label, fut, attr in [
+            ("투자자오류", f_inv, "inv"),
+            ("프로그램오류", f_pgm, "pgm"),
+            ("공매도오류", f_sht, "sht"),
+        ]:
             try:
-                res = fut.result()
-                if target == "inv": investor = res
-                elif target == "pgm": program = res
-                else: short = res
-            except Exception as e:
-                if target != "sht":
-                    errs.append(f"{label}오류:{e}")
-    merged = merge_by_date(c, ilbong, investor, program, short)
-    status = f"{len(merged)}행" + (f" ({','.join(errs)})" if errs else "")
-    return merged, status
+                val = fut.result()
+                if attr == "inv":
+                    investor = val
+                elif attr == "pgm":
+                    program = val
+                else:
+                    short = val
+                if getattr(val, "attrs", {}).get("had_error"):
+                    errs.append(label)
+            except Exception:
+                errs.append(label)
+    result = merge_by_date(ilbong, investor, program, short, code=c, days=req_days)
+    if not result.empty and save_db:
+        insert_tb_ilbong(result, verbose=False)
+    msg = f"{len(result)}행" + (f" ({', '.join(errs)})" if errs else "")
+    return result, msg
 
 
-def main(codes=KOSPI_300):
+def get_ilbong(code=None, days=None, refresh=False, save_db=True):
+    c = str(code or CODE).zfill(6)
+    req_days = resolve_days(days)
+    if save_db:
+        create_tb_ilbong(verbose=False)
+
+    select_fn = getattr(db_mod, "select_tb_ilbong", None)
+    if not refresh and callable(select_fn):
+        try:
+            rows = select_fn(c, limit=req_days)
+            if rows:
+                df = pd.DataFrame(rows)
+                for col in TB_ILBONG_COLS:
+                    if col not in df.columns:
+                        df[col] = None
+                return df[TB_ILBONG_COLS].sort_values("date").tail(req_days).reset_index(drop=True)
+        except Exception:
+            pass
+
+    result, _ = set_ilbong(c, days=req_days, save_db=save_db)
+    return result
+
+
+def get_target_codes(limit=STOCK_LIMIT):
+    rows = select_tb_kospi_name()
+    if rows:
+        return [(str(r[0]).zfill(6), r[1]) for r in rows[:limit]]
+    return [(CODE, "삼성전자")]
+
+
+def main(codes=None, save_db=True, save_csv=True, days=None):
     t0 = time.time()
+    req_days = resolve_days(days)
     get_token()
+    if save_db:
+        create_tb_ilbong(verbose=False)
+    if codes is None:
+        codes = get_target_codes(STOCK_LIMIT)
     total = len(codes)
-    frames = []
-    for idx, item in enumerate(codes, start=1):
+    dfs = []
+    for i, item in enumerate(codes, start=1):
         code, name = (item if isinstance(item, (tuple, list)) else (item, ""))
         c = str(code).zfill(6)
-        df, status = collect_one(c)
+        print(f"[{i}/{total}] [{c}] {name} ({req_days}일)")
+        df, _ = set_ilbong(c, name=name, days=req_days, save_db=save_db)
         if not df.empty:
-            frames.append(df)
-        print(f"{idx}/{total} [{c}] {name} -> {status}")
-    result = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=TB_ILBONG_COLS)
-    result.to_csv("ilbong_300.csv", index=False, encoding="utf-8-sig")
+            dfs.append(df)
+    result = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame(columns=TB_ILBONG_COLS)
+    if save_csv:
+        result.to_csv("ilbong_300.csv", index=False, encoding="utf-8-sig")
     print(f"완료 ({time.time() - t0:.1f}초) | 총 {len(result)}행")
 
 
 if __name__ == "__main__":
-    main()
+    main(days=DAYS)
