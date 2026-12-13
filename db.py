@@ -1,4 +1,4 @@
-﻿
+﻿import os
 import pandas as pd
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
@@ -11,50 +11,25 @@ DB_USER = "postgres"
 DB_PASSWORD = "1"
 DB_HOST = "127.0.0.1"
 DB_PORT = 5432
-DB_NAME = "db_ls"
-
-# ============================================================
-# 데이터베이스 존재 여부 확인 및 자동 생성
-# ============================================================
-
-ADMIN_URL = URL.create(
-    drivername="postgresql+psycopg2",
-    username=DB_USER,
-    password=DB_PASSWORD,
-    host=DB_HOST,
-    port=DB_PORT,
-    database="postgres"
-)
-
-admin_engine = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT", future=True)
-
-with admin_engine.connect() as conn:
-    db_info = conn.execute(
-        text("SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = :name"),
-        {"name": DB_NAME}
-    ).fetchone()
-
-    if db_info is None:
-        conn.execute(text(f'CREATE DATABASE "{DB_NAME}" WITH ENCODING \'UTF8\' TEMPLATE template0'))
-        print(f"PostgreSQL 데이터베이스 생성 완료: {DB_NAME} (UTF8)")
-
-    elif db_info[0].upper() != "UTF8":
-        raise RuntimeError(f"{DB_NAME} 데이터베이스 인코딩이 {db_info[0]}입니다. UTF8 데이터베이스가 필요합니다.")
-
-admin_engine.dispose()
 
 # ============================================================
 # 데이터베이스 연결
 # ============================================================
 
-DATABASE_URL = URL.create(
-    drivername="postgresql+psycopg2",
-    username=DB_USER,
-    password=DB_PASSWORD,
-    host=DB_HOST,
-    port=DB_PORT,
-    database=DB_NAME
-)
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if DATABASE_URL:
+    if DATABASE_URL.startswith("postgres://"):
+        DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif DATABASE_URL.startswith("postgresql://"):
+        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+else:
+    DATABASE_URL = URL.create(
+        drivername="postgresql+psycopg2",
+        username=DB_USER,
+        password=DB_PASSWORD,
+        host=DB_HOST,
+        port=DB_PORT,
+    )
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
 
@@ -112,7 +87,7 @@ def select_tb_kospi(shcode=None):
         sql += ' WHERE "코드" = :code'
         params["code"] = str(shcode).zfill(6)
 
-    sql += ' ORDER BY "코드"'
+    sql += ' ORDER BY "시가총액" DESC NULLS LAST, "코드"'
 
     try:
         with engine.connect() as conn:
@@ -128,11 +103,13 @@ def select_tb_kospi(shcode=None):
 # ============================================================
 
 def select_tb_kospi_code():
-    """tb_kospi의 종목 코드 목록을 반환합니다."""
+    """tb_kospi의 종목 코드 목록을 시가총액 순으로 반환합니다."""
 
     try:
         with engine.connect() as conn:
-            rows = conn.execute(text('SELECT "코드" FROM tb_kospi ORDER BY "코드"')).fetchall()
+            rows = conn.execute(
+                text('SELECT "코드" FROM tb_kospi ORDER BY "시가총액" DESC NULLS LAST, "코드"')
+            ).fetchall()
             return [row[0] for row in rows]
 
     except Exception as e:
@@ -145,7 +122,7 @@ def select_tb_kospi_code():
 # ============================================================
 
 def select_tb_kospi_name(shcode=None):
-    """종목 코드와 종목명을 반환합니다."""
+    """종목 코드와 종목명을 시가총액 순으로 반환합니다."""
 
     sql = 'SELECT "코드", "종목명" FROM tb_kospi'
     params = {}
@@ -154,7 +131,7 @@ def select_tb_kospi_name(shcode=None):
         sql += ' WHERE "코드" = :code'
         params["code"] = str(shcode).zfill(6)
 
-    sql += ' ORDER BY "코드"'
+    sql += ' ORDER BY "시가총액" DESC NULLS LAST, "코드"'
 
     try:
         with engine.connect() as conn:
@@ -185,7 +162,7 @@ ILBONG_COLUMNS = [
 # 일봉 테이블 생성
 # ============================================================
 
-def create_tb_ilbong() -> bool:
+def create_tb_ilbong(verbose: bool = False) -> bool:
     """전체 기술지표와 투자자 수급을 포함한 일봉 테이블을 생성합니다."""
 
     sql = """
@@ -243,7 +220,8 @@ def create_tb_ilbong() -> bool:
                 "CREATE INDEX IF NOT EXISTS idx_ilbong_date ON tb_ilbong (date)"
             ))
 
-        print("PostgreSQL: tb_ilbong 테이블 준비 완료")
+        if verbose:
+            print("PostgreSQL: tb_ilbong 테이블 준비 완료")
         return True
 
     except Exception as e:
@@ -255,7 +233,7 @@ def create_tb_ilbong() -> bool:
 # 일봉 데이터 저장 및 갱신
 # ============================================================
 
-def insert_tb_ilbong(ilbong_list) -> bool:
+def insert_tb_ilbong(ilbong_list, verbose: bool = False) -> bool:
     """
     일봉 데이터를 저장합니다.
 
@@ -275,7 +253,8 @@ def insert_tb_ilbong(ilbong_list) -> bool:
         records = list(ilbong_list)
 
     if not records:
-        print("저장할 일봉 데이터가 없습니다.")
+        if verbose:
+            print("저장할 일봉 데이터가 없습니다.")
         return False
 
     try:
@@ -302,7 +281,7 @@ def insert_tb_ilbong(ilbong_list) -> bool:
 
             rows.append(row)
 
-        if not create_tb_ilbong():
+        if not create_tb_ilbong(verbose=verbose):
             return False
 
         columns = ", ".join(
@@ -339,7 +318,8 @@ def insert_tb_ilbong(ilbong_list) -> bool:
         with engine.begin() as conn:
             conn.execute(sql, rows)
 
-        print(f"PostgreSQL: tb_ilbong 저장 완료 ({len(rows):,}건)")
+        if verbose:
+            print(f"PostgreSQL: tb_ilbong 저장 완료 ({len(rows):,}건)")
         return True
 
     except Exception as e:
@@ -414,3 +394,274 @@ def select_tb_ilbong_last_date(code):
     except Exception as e:
         print(f"PostgreSQL 최종 거래일 조회 오류: {e}")
         return None
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# 네이버 재무
+
+def create_tb_naver_fin(verbose: bool = False) -> bool:
+    """네이버/와이즈리포트 재무제표 테이블(tb_naver_fin)을 생성합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_naver_fin (
+            "코드" VARCHAR(6) NOT NULL,
+            "구분" VARCHAR(10) NOT NULL,
+            "기간" VARCHAR(20) NOT NULL,
+
+            "매출" DOUBLE PRECISION,
+            "영업이익" DOUBLE PRECISION,
+            "당기순이익" DOUBLE PRECISION,
+            "자산" DOUBLE PRECISION,
+            "자본" DOUBLE PRECISION,
+            "부채" DOUBLE PRECISION,
+
+            "영업이익률" DOUBLE PRECISION,
+            "부채비율" DOUBLE PRECISION,
+            "영업현금흐름" DOUBLE PRECISION,
+            "투자현금흐름" DOUBLE PRECISION,
+            "재무현금흐름" DOUBLE PRECISION,
+            "FCF" DOUBLE PRECISION,
+            "CAPEX" DOUBLE PRECISION,
+            "ROE" DOUBLE PRECISION,
+
+            "EPS" DOUBLE PRECISION,
+            "PER" DOUBLE PRECISION,
+            "BPS" DOUBLE PRECISION,
+            "PBR" DOUBLE PRECISION,
+            "배당" DOUBLE PRECISION,
+            "업종" VARCHAR(100),
+
+            "매출QOQ" DOUBLE PRECISION,
+            "영업이익QOQ" DOUBLE PRECISION,
+            "자본QOQ" DOUBLE PRECISION,
+            "EPSQOQ" DOUBLE PRECISION,
+
+            PRIMARY KEY ("코드", "구분", "기간")
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                'CREATE INDEX IF NOT EXISTS idx_naver_fin_code ON tb_naver_fin ("코드")'
+            ))
+        if verbose:
+            print("PostgreSQL: tb_naver_fin 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_naver_fin 생성 오류: {e}")
+        return False
+
+
+def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
+    """분기 및 연도 재무 데이터를 tb_naver_fin에 저장/갱신합니다."""
+    if not dict_total:
+        return False
+
+    code = str(dict_total["코드"]).zfill(6)
+    sector = dict_total.get("업종")
+
+    rows = []
+    for gubun in ("분기", "연도"):
+        period_map = dict_total.get(gubun) or {}
+        for period, data in period_map.items():
+            매출성장 = data.get("매출QOQ") if data.get("매출QOQ") is not None else data.get("매출YOY")
+            영업이익성장 = data.get("영업이익QOQ") if data.get("영업이익QOQ") is not None else data.get("영업이익YOY")
+            자본성장 = data.get("자본QOQ") if data.get("자본QOQ") is not None else data.get("자본YOY")
+            EPS성장 = data.get("EPSQOQ") if data.get("EPSQOQ") is not None else data.get("EPSYOY")
+
+            rows.append({
+                "code": code,
+                "gubun": gubun,
+                "period": str(period),
+                "sales": data.get("매출"),
+                "op_profit": data.get("영업이익"),
+                "net_profit": data.get("당기순이익"),
+                "assets": data.get("자산"),
+                "equity": data.get("자본"),
+                "debt": data.get("부채"),
+                "margin": data.get("영업이익률"),
+                "debt_ratio": data.get("부채비율"),
+                "ocf": data.get("영업현금흐름"),
+                "icf": data.get("투자현금흐름"),
+                "fcf_fin": data.get("재무현금흐름"),
+                "fcf": data.get("FCF"),
+                "capex": data.get("CAPEX"),
+                "roe": data.get("ROE"),
+                "eps": data.get("EPS"),
+                "per": data.get("PER"),
+                "bps": data.get("BPS"),
+                "pbr": data.get("PBR"),
+                "dividend": data.get("배당"),
+                "sector": sector,
+                "sales_qoq": 매출성장,
+                "op_qoq": 영업이익성장,
+                "eq_qoq": 자본성장,
+                "eps_qoq": EPS성장,
+            })
+
+    if not rows:
+        return False
+
+    sql = text("""
+        INSERT INTO tb_naver_fin (
+            "코드", "구분", "기간",
+            "매출", "영업이익", "당기순이익", "자산", "자본", "부채",
+            "영업이익률", "부채비율", "영업현금흐름", "투자현금흐름",
+            "재무현금흐름", "FCF", "CAPEX", "ROE",
+            "EPS", "PER", "BPS", "PBR", "배당", "업종",
+            "매출QOQ", "영업이익QOQ", "자본QOQ", "EPSQOQ"
+        ) VALUES (
+            :code, :gubun, :period,
+            :sales, :op_profit, :net_profit, :assets, :equity, :debt,
+            :margin, :debt_ratio, :ocf, :icf,
+            :fcf_fin, :fcf, :capex, :roe,
+            :eps, :per, :bps, :pbr, :dividend, :sector,
+            :sales_qoq, :op_qoq, :eq_qoq, :eps_qoq
+        )
+        ON CONFLICT ("코드", "구분", "기간")
+        DO UPDATE SET
+            "매출" = EXCLUDED."매출",
+            "영업이익" = EXCLUDED."영업이익",
+            "당기순이익" = EXCLUDED."당기순이익",
+            "자산" = EXCLUDED."자산",
+            "자본" = EXCLUDED."자본",
+            "부채" = EXCLUDED."부채",
+            "영업이익률" = EXCLUDED."영업이익률",
+            "부채비율" = EXCLUDED."부채비율",
+            "영업현금흐름" = EXCLUDED."영업현금흐름",
+            "투자현금흐름" = EXCLUDED."투자현금흐름",
+            "재무현금흐름" = EXCLUDED."재무현금흐름",
+            "FCF" = EXCLUDED."FCF",
+            "CAPEX" = EXCLUDED."CAPEX",
+            "ROE" = EXCLUDED."ROE",
+            "EPS" = EXCLUDED."EPS",
+            "PER" = EXCLUDED."PER",
+            "BPS" = EXCLUDED."BPS",
+            "PBR" = EXCLUDED."PBR",
+            "배당" = EXCLUDED."배당",
+            "업종" = EXCLUDED."업종",
+            "매출QOQ" = EXCLUDED."매출QOQ",
+            "영업이익QOQ" = EXCLUDED."영업이익QOQ",
+            "자본QOQ" = EXCLUDED."자본QOQ",
+            "EPSQOQ" = EXCLUDED."EPSQOQ"
+    """)
+
+    try:
+        if not create_tb_naver_fin(verbose=verbose):
+            return False
+        with engine.begin() as conn:
+            conn.execute(sql, rows)
+        if verbose:
+            print(f"PostgreSQL: tb_naver_fin 저장 완료 ({len(rows)}건)")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_naver_fin 저장 오류: {e}")
+        return False
+
+
+
+
+
+
+# 테마주
+
+def create_tb_theme(verbose: bool = False) -> bool:
+    """테마 및 편입 종목 테이블(tb_theme)과 인덱스를 생성합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_theme (
+            code VARCHAR(10) NOT NULL,
+            name VARCHAR(100),
+            theme VARCHAR(150) NOT NULL
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_theme_code ON tb_theme (code)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_theme_name ON tb_theme (theme)"
+            ))
+        if verbose:
+            print("PostgreSQL: tb_theme 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_theme 생성 오류: {e}")
+        return False
+
+
+def insert_tb_theme(list_theme, verbose: bool = False) -> bool:
+    """수집한 테마 데이터를 PostgreSQL tb_theme에 적재합니다."""
+    if not list_theme:
+        print("적재할 테마 데이터가 없습니다.")
+        return False
+
+    rows = []
+    seen = set()
+    for item in list_theme:
+        code = str(item.get("code", "")).strip()
+        if code.isdigit():
+            code = code.zfill(6)
+        name = str(item.get("name", "")).strip()
+        theme = str(item.get("theme", "")).strip()
+        if not code or not theme:
+            continue
+
+        key = (code, theme)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        rows.append({
+            "code": code,
+            "name": name,
+            "theme": theme,
+        })
+
+    if not rows:
+        print("유효한 테마 데이터가 없습니다.")
+        return False
+
+    insert_sql = text("""
+        INSERT INTO tb_theme (code, name, theme)
+        VALUES (:code, :name, :theme)
+    """)
+
+    try:
+        if not create_tb_theme(verbose=verbose):
+            return False
+        with engine.begin() as conn:
+            conn.execute(text("TRUNCATE TABLE tb_theme"))
+            conn.execute(insert_sql, rows)
+        print(f"PostgreSQL: tb_theme {len(rows)}건 적재 완료!")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_theme 저장 오류: {e}")
+        return False
+
+
