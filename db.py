@@ -3820,13 +3820,7 @@ def test_raw_db_ping():
     import time
     import psycopg2
 
-    conn = psycopg2.connect(
-    DATABASE_URL.set(
-        drivername="postgresql"
-    ).render_as_string(hide_password=False))
-
-
-
+    conn = psycopg2.connect(DATABASE_URL)
 
     try:
         times = []
