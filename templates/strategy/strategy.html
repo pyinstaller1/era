@@ -1,0 +1,445 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>🚀 매매전략</title>
+
+  <link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard.css">
+  <script src="/static/strategy/st_sql_map.js"></script>
+
+  <style>
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      background-color: #ffffff;
+      margin: 25px;
+      color: #1e293b;
+    }
+
+    /* ================= HEADER ================= */
+    .header-container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #f1f5f9;
+      padding-bottom: 10px;
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .back-btn {
+      padding: 6px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #64748b;
+      color: white;
+      border-radius: 8px;
+      font-size: 18px;
+      font-weight: 600;
+      text-decoration: none;
+      width: 100px;
+    }
+
+    /* ================= GRID ================= */
+    .st-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+      width: 100%;
+    }
+
+    /* ================= CARD ================= */
+    .st-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      min-height: 60px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .st-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 25px rgba(0,0,0,0.10);
+      border-color: #c7d2fe;
+    }
+
+    /* ================= HEADER ROW ================= */
+    .st-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+
+    /* ================= TITLE ================= */
+    .st-name {
+      font-size: 18px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+      line-height: 1.2;
+    }
+
+    /* ================= SQL BUTTON ================= */
+    .sql-btn {
+      font-size: 13px;
+      padding: 6px 10px;
+      background: #eef2ff;
+      border: 1px solid #c7d2fe;
+      border-radius: 5px;
+      cursor: pointer;
+      font-weight: 700;
+      min-width: 55px;
+    }
+
+    .sql-btn:hover {
+      background: #e0e7ff;
+    }
+
+    /* ================= DESC ================= */
+    .st-desc {
+      font-size: 12px;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      color: #334155;
+      margin-top: 12px;
+    }
+
+    /* ================= MODAL ================= */
+    #sqlModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 3000;
+    }
+
+    .modal-box {
+      width: 700px;
+      height: 710px;
+      background: #fff;
+      margin: 80px auto;
+      border-radius: 12px;
+      padding: 17px;
+      box-sizing: border-box;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #sql-title {
+      margin: 0;
+      font-size: 23px;
+      font-weight: 700;
+    }
+
+    .close-btn {
+      width: 100px;
+      height: 38px;
+      background: #94a3b8;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 18px;
+    }
+
+    #sql-box {
+      width: 100%;
+      height: 620px;
+      margin-top: 10px;
+      padding: 10px;
+      font-family: Consolas, monospace;
+      font-size: 13px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      box-sizing: border-box;
+    }
+  </style>
+</head>
+
+<body>
+
+<!-- HEADER -->
+<div class="header-container">
+  <h1>🚀 매매전략</h1>
+
+  <div style="display:flex; gap:8px;">
+    <a href="/golden" style="text-decoration:none;height:100%;">
+      <button
+        type="button"
+        onmouseover="this.style.background='#f0f7ff'"
+        onmouseout="this.style.background='#ffffff'"
+        style="height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:14px;font-weight:550;">
+        🟡 Golden
+      </button>
+    </a>
+
+    <a href="/" class="back-btn" style="text-decoration:none;">
+      ← 메인으로
+    </a>
+  </div>
+</div>
+
+<!-- ================= STRATEGIES ================= -->
+<div class="st-grid">
+
+  <!-- MACD -->
+  <div class="st-card" onclick="location.href='/st_macd'">
+    <div class="st-header">
+      <div class="st-name">MACD 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_macd', 'MACD 전략')">SQL</button>
+    </div>
+    <div class="st-desc">MACD선이 시그널선을 돌파하는 순간 매수</div>
+  </div>
+
+  <!-- HOGA -->
+  <div class="st-card" onclick="location.href='/st_hoga'">
+    <div class="st-header">
+      <div class="st-name">호가틱 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_hoga', '호가틱 전략')">SQL</button>
+    </div>
+    <div class="st-desc">매수 1, 2호가틱이 두껍고, 매도 호가틱들이 얇으면 매수</div>
+  </div>
+
+  <!-- RSI -->
+  <div class="st-card" onclick="location.href='/st_rsi'">
+    <div class="st-header">
+      <div class="st-name">RSI 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_rsi', 'RSI 전략')">SQL</button>
+    </div>
+    <div class="st-desc">RSI가 30 이하에서 상승하면 매수</div>
+  </div>
+
+  <!-- BOLLINGER -->
+  <div class="st-card" onclick="location.href='/st_bol'">
+    <div class="st-header">
+      <div class="st-name">볼린저밴드</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_bol', '볼린저밴드 전략')">SQL</button>
+    </div>
+    <div class="st-desc">볼밴 하단에서 상승 시작하면 매수</div>
+  </div>
+
+  <!-- ILMOK -->
+  <div class="st-card" onclick="location.href='/st_ilmok'">
+    <div class="st-header">
+      <div class="st-name">일목균형표</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_ilmok', '일목균형표 전략')">SQL</button>
+    </div>
+    <div class="st-desc">구름 위로 상향 돌파하면 매수</div>
+  </div>
+
+  <!-- VOL -->
+  <div class="st-card" onclick="location.href='/st_vol'">
+    <div class="st-header">
+      <div class="st-name">거래량 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_vol', '거래량 전략')">SQL</button>
+    </div>
+    <div class="st-desc">거래량 감소하다가 증가하기 시작하면 매수</div>
+  </div>
+
+  <!-- MA5 -->
+  <div class="st-card" onclick="location.href='/st_ma5'">
+    <div class="st-header">
+      <div class="st-name">5일선 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_ma5', '5일선 전략')">SQL</button>
+    </div>
+    <div class="st-desc">5일선이 20일선 돌파하면 매수</div>
+  </div>
+
+  <!-- MA20 -->
+  <div class="st-card" onclick="location.href='/st_ma20'">
+    <div class="st-header">
+      <div class="st-name">20일선 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_ma20', '20일선 전략')">SQL</button>
+    </div>
+    <div class="st-desc">20일선이 60일선 돌파하면 매수</div>
+  </div>
+
+  <!-- SALES -->
+  <div class="st-card" onclick="location.href='/st_sales'">
+    <div class="st-header">
+      <div class="st-name">매출/영익 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_sales', '매출/영익 전략')">SQL</button>
+    </div>
+    <div class="st-desc">최근 3분기 연속 매출, 영익이 상승하면 매수</div>
+  </div>
+
+  <!-- SALES QOQ -->
+  <div class="st-card" onclick="location.href='/st_salesqoq'">
+    <div class="st-header">
+      <div class="st-name">매출/영익QOQ</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_salesqoq', '매출/영익QOQ 전략')">SQL</button>
+    </div>
+    <div class="st-desc">전분기 대비 매출/영업이익 증가율이 3연속 양수면 매수</div>
+  </div>
+
+  <!-- SALES YEAR -->
+  <div class="st-card" onclick="location.href='/st_sales_year'">
+    <div class="st-header">
+      <div class="st-name">매출/영익 연도</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_sales_year', '매출/영익 연도 전략')">SQL</button>
+    </div>
+    <div class="st-desc">최근 3개년 연속 매출, 영익이 상승하면 매수</div>
+  </div>
+
+  <!-- ASSET -->
+  <div class="st-card" onclick="location.href='/st_asset'">
+    <div class="st-header">
+      <div class="st-name">자산/부채 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_asset', '자산/부채 전략')">SQL</button>
+    </div>
+    <div class="st-desc">자산이 3분기 연속 증가하면 매수</div>
+  </div>
+
+  <!-- CF -->
+  <div class="st-card" onclick="location.href='/st_cf'">
+    <div class="st-header">
+      <div class="st-name">현금흐름 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_cf', '현금흐름 전략')">SQL</button>
+    </div>
+    <div class="st-desc">영업현금흐름이 증가하면 매수</div>
+  </div>
+
+  <!-- EPS -->
+  <div class="st-card" onclick="location.href='/st_eps'">
+    <div class="st-header">
+      <div class="st-name">EPS 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_eps', 'EPS 전략')">SQL</button>
+    </div>
+    <div class="st-desc">EPS가 3분기 연속 상승하면 매수</div>
+  </div>
+
+  <!-- EPS QOQ -->
+  <div class="st-card" onclick="location.href='/st_epsqoq'">
+    <div class="st-header">
+      <div class="st-name">EPS QOQ</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_epsqoq', 'EPS QOQ 전략')">SQL</button>
+    </div>
+    <div class="st-desc">EPS 증가율이 3분기 연속 양수면 매수</div>
+  </div>
+
+  <!-- MARGIN -->
+  <div class="st-card" onclick="location.href='/st_margin'">
+    <div class="st-header">
+      <div class="st-name">영업이익률 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_margin', '영업이익률 전략')">SQL</button>
+    </div>
+    <div class="st-desc">영업이익률이 3분기 연속 증가하면 매수</div>
+  </div>
+
+  <!-- ROE -->
+  <div class="st-card" onclick="location.href='/st_roe'">
+    <div class="st-header">
+      <div class="st-name">ROE 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_roe', 'ROE 전략')">SQL</button>
+    </div>
+    <div class="st-desc">ROE가 3분기 연속 증가하면 매수</div>
+  </div>
+
+  <!-- DEPT -->
+  <div class="st-card" onclick="location.href='/st_dept'">
+    <div class="st-header">
+      <div class="st-name">부채비율 전략</div>
+      <button class="sql-btn" onclick="event.stopPropagation(); openSqlModal('st_dept', '부채비율 전략')">SQL</button>
+    </div>
+    <div class="st-desc">부채비율이 3분기 연속 감소하면 매수</div>
+  </div>
+
+</div>
+
+<!-- ================= MODAL ================= -->
+<div id="sqlModal" onclick="if (event.target === this) closeSqlModal()">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="sql-title">전략 SQL</h3>
+
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button
+          type="button"
+          onclick="openInGolden()"
+          onmouseover="this.style.background='#f0f7ff'"
+          onmouseout="this.style.background='#ffffff'"
+          style="height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:14px;font-weight:550;">
+          🟡 Golden
+        </button>
+
+        <button
+          type="button"
+          onclick="closeSqlModal()"
+          style="width:100px;height:38px;border:none;background:#94a3b8;color:#fff;border-radius:6px;cursor:pointer;font-size:20px;">
+          닫기
+        </button>
+      </div>
+    </div>
+
+    <div id="sql-box"></div>
+  </div>
+</div>
+
+<script>
+let currentRawSql = "";
+let currentKey = "";
+
+function openSqlModal(sqlKey, title) {
+  const rawSql = (typeof SQL_MAP !== "undefined" && SQL_MAP[sqlKey]) ? String(SQL_MAP[sqlKey]) : "";
+  currentRawSql = rawSql;
+  currentKey = String(sqlKey || "");
+
+  let displaySql = rawSql;
+  const normSql = displaySql.toLowerCase();
+
+  if (typeof TABLE_MAP !== "undefined" && TABLE_MAP) {
+    for (const table in TABLE_MAP) {
+      if (!table) continue;
+      if (normSql.includes(table.toLowerCase())) {
+        displaySql += "\n\n\n" + TABLE_MAP[table];
+      }
+    }
+  }
+
+  document.getElementById("sql-title").innerText = "🚀 " + String(title || "") + " SQL";
+  document.getElementById("sql-box").textContent = displaySql || "SQL이 정의되지 않았습니다. (/static/strategy/st_sql_map.js 확인)";
+  document.getElementById("sqlModal").style.display = "block";
+}
+
+function openInGolden() {
+  if (currentRawSql) {
+    sessionStorage.setItem("golden_sql", currentRawSql);
+    sessionStorage.setItem("golden_key", currentKey);
+  }
+  location.href = "/golden";
+}
+
+function closeSqlModal() {
+  document.getElementById("sqlModal").style.display = "none";
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeSqlModal();
+});
+</script>
+
+</body>
+</html>

@@ -15,8 +15,8 @@ BASE_URL = CONFIG[MODE]["URL"]
 APP_KEY = CONFIG[MODE]["APP_KEY"]
 APP_SECRET = CONFIG[MODE]["APP_SECRET"]
 CODE = "005930"
-DAYS = 500
-STOCK_LIMIT = 300
+DAYS = 2 # 500
+STOCK_LIMIT = 3000
 TOKEN_FILE = Path(f"token_{MODE}.json")
 TOKEN = None
 MARKET_DIV = "UN"
@@ -30,6 +30,9 @@ TR_PROGRAM = "FHPPG04650201"
 API_SHORT = "/uapi/domestic-stock/v1/quotations/daily-short-sale"
 TR_SHORT = "FHPST04830000"
 
+API_INDEX_DAILY = "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice"
+TR_INDEX_DAILY = "FHKUP03500100"
+
 TB_ILBONG_COLS = [
     "code", "date",
     "open", "high", "low", "close", "volume",
@@ -39,6 +42,15 @@ TB_ILBONG_COLS = [
     "ilmok_a", "ilmok_b", "ilmok_dolpa", "ilmok_yang",
     "개인", "외국인", "기관", "연기금", "사모펀드", "프로그램",
     "공매도수량", "공매도대금",
+]
+
+JISU_COLS = [
+    "code", "date",
+    "open", "high", "low", "close", "volume",
+    "ma5", "ma20", "ma60", "ma120", "ema26",
+    "rsi14", "macd", "macd9",
+    "bol_u", "bol_l", "bol_size", "bol_dolpa",
+    "ilmok_a", "ilmok_b", "ilmok_dolpa", "ilmok_yang",
 ]
 
 
@@ -87,7 +99,7 @@ def kis_get(path, tr_id, params, tr_cont=""):
     return data, r.headers
 
 
-def request_with_retry(path, tr_id, params, retries=2, retry_wait=1.0):
+def request_with_retry(path, tr_id, params, retries=3, retry_wait=1.0):
     last_err = None
     for attempt in range(retries + 1):
         try:
@@ -95,8 +107,14 @@ def request_with_retry(path, tr_id, params, retries=2, retry_wait=1.0):
         except requests.HTTPError as e:
             last_err = e
             status = e.response.status_code if e.response is not None else None
-            if status == 500 and attempt < retries:
-                time.sleep(retry_wait)
+            if status in (429, 500, 502, 503, 504) and attempt < retries:
+                time.sleep(retry_wait * (attempt + 1))
+                continue
+            raise
+        except (requests.ConnectionError, requests.Timeout) as e:
+            last_err = e
+            if attempt < retries:
+                time.sleep(retry_wait * (attempt + 1))
                 continue
             raise
         except Exception as e:
@@ -112,7 +130,6 @@ def resolve_days(days=None):
 
 def resolve_fetch_rows(days=None):
     req_days = resolve_days(days)
-    # 이평(120)·일목(52+25)·EMA 등 지표 계산을 위한 최소 과거 버퍼 확보
     return min(max(DAYS, req_days + 150), max(req_days + 150, 200))
 
 
@@ -200,6 +217,52 @@ def fetch_ilbong_api(code=None, days=None):
         "FID_ORG_ADJ_PRC": "0",
     }
     return fetch_rows(API_DAILY, TR_DAILY, "output2", params, "FID_INPUT_DATE_2", max_rows=max_rows)
+
+
+def fetch_jisu_api(code="0001", days=None, market_div="U"):
+    c = str(code or "0001")
+    limit_rows = resolve_fetch_rows(days)
+    rows = []
+    seen = set()
+    end_date = datetime.now().strftime("%Y%m%d")
+
+    while len(rows) < limit_rows:
+        params = {
+            "FID_COND_MRKT_DIV_CODE": market_div,
+            "FID_INPUT_ISCD": c,
+            "FID_INPUT_DATE_1": "19900101",
+            "FID_INPUT_DATE_2": end_date,
+            "FID_PERIOD_DIV_CODE": "D",
+        }
+        data, _ = request_with_retry(API_INDEX_DAILY, TR_INDEX_DAILY, params)
+        items = data.get("output2") or []
+        if not items:
+            break
+        new_rows = [r for r in items if str(r.get("stck_bsop_date", "")) not in seen]
+        if not new_rows:
+            break
+        for r in new_rows:
+            seen.add(str(r["stck_bsop_date"]))
+        rows.extend(new_rows)
+        rows = rows[:limit_rows]
+
+        prev_date = (
+            datetime.strptime(str(rows[-1]["stck_bsop_date"])[:8], "%Y%m%d") - timedelta(days=1)
+        ).strftime("%Y%m%d")
+        if prev_date >= end_date:
+            break
+        end_date = prev_date
+        time.sleep(0.1)
+
+    df = pd.DataFrame(rows)
+    if not df.empty and "stck_bsop_date" in df.columns:
+        df = (
+            df.drop_duplicates(subset=["stck_bsop_date"])
+            .sort_values("stck_bsop_date", ascending=False)
+            .head(limit_rows)
+            .reset_index(drop=True)
+        )
+    return df
 
 
 def get_investor(code=None, days=None):
@@ -411,6 +474,118 @@ def get_ilbong_rsi(ilbong, tail_n=None):
     return target_ilbong
 
 
+JISU_TARGETS = (
+    "0001", "1001", "나스닥", "다우", "닛케이",
+    "미국반도체", "미국바이오", "미국에너지",
+    "한국반도체", "한국바이오", "한국에너지",
+)
+
+FOREIGN_FDR_MAP = {
+    "나스닥": ("나스닥", "IXIC"),
+    "IXIC": ("나스닥", "IXIC"),
+    "^IXIC": ("나스닥", "IXIC"),
+    "다우": ("다우", "DJI"),
+    "DJI": ("다우", "DJI"),
+    "^DJI": ("다우", "DJI"),
+    "닛케이": ("닛케이", "N225"),
+    "N225": ("닛케이", "N225"),
+    "^N225": ("닛케이", "N225"),
+    "미국반도체": ("미국반도체", "SOXX"),
+    "SOXX": ("미국반도체", "SOXX"),
+    "미국바이오": ("미국바이오", "IBB"),
+    "IBB": ("미국바이오", "IBB"),
+    "XBI": ("미국바이오", "XBI"),
+    "미국에너지": ("미국에너지", "XLE"),
+    "XLE": ("미국에너지", "XLE"),
+}
+
+KIS_JISU_MAP = {
+    "0001": ("코스피", "0001"),
+    "코스피": ("코스피", "0001"),
+    "1001": ("코스닥", "1001"),
+    "코스닥": ("코스닥", "1001"),
+    "한국반도체": ("한국반도체", "0027"),
+    "한국바이오": ("한국바이오", "0026"),
+    "한국에너지": ("한국에너지", "0021"),
+}
+
+
+def get_jisu(code="all", days=None, market_div="U", save_db=False):
+    raw = str(code or "all").strip()
+    req_days = resolve_days(days)
+
+    if raw.lower() in {"all", "전체", "지수전체"}:
+        frames = []
+        for target in JISU_TARGETS:
+            df_one = get_jisu(
+                code=target,
+                days=req_days,
+                market_div=market_div,
+                save_db=save_db,
+            )
+            if df_one is not None and not df_one.empty:
+                frames.append(df_one)
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=JISU_COLS)
+
+    key = raw.upper()
+    if key in FOREIGN_FDR_MAP:
+        save_code, fdr_symbol = FOREIGN_FDR_MAP[key]
+        start_dt = (datetime.now() - timedelta(days=max(req_days * 2 + 200, 400))).strftime("%Y-%m-%d")
+
+        import FinanceDataReader as fdr
+        hist = fdr.DataReader(fdr_symbol, start_dt)
+        if hist is None or hist.empty:
+            return pd.DataFrame(columns=JISU_COLS)
+
+        hist = hist.reset_index()
+        dt_col = "Date" if "Date" in hist.columns else hist.columns[0]
+        df = pd.DataFrame({
+            "code": save_code,
+            "date": pd.to_datetime(hist[dt_col]).dt.strftime("%Y-%m-%d"),
+            "open": to_num(hist["Open"]),
+            "high": to_num(hist["High"]),
+            "low": to_num(hist["Low"]),
+            "close": to_num(hist["Close"]),
+            "volume": to_num(hist.get("Volume", pd.Series(dtype="float64"))),
+        }).dropna(subset=["date", "close"]).drop_duplicates(subset=["date"]).sort_values("date").reset_index(drop=True)
+    else:
+        save_code, api_code = KIS_JISU_MAP.get(raw, (raw, raw))
+
+        get_token()
+        raw_df = fetch_jisu_api(code=api_code, days=req_days, market_div=market_div)
+        if raw_df.empty:
+            return pd.DataFrame(columns=JISU_COLS)
+
+        base = raw_df.drop_duplicates(subset=["stck_bsop_date"]).copy()
+        df = pd.DataFrame({
+            "code": save_code,
+            "date": base["stck_bsop_date"].map(fmt_date),
+            "open": to_num(base.get("bstp_nmix_oprc", base.get("stck_oprc", pd.Series(dtype="object")))),
+            "high": to_num(base.get("bstp_nmix_hgpr", base.get("stck_hgpr", pd.Series(dtype="object")))),
+            "low": to_num(base.get("bstp_nmix_lwpr", base.get("stck_lwpr", pd.Series(dtype="object")))),
+            "close": to_num(base.get("bstp_nmix_prpr", base.get("stck_clpr", pd.Series(dtype="object")))),
+            "volume": to_num(base.get("acml_vol", pd.Series(dtype="object"))),
+        }).sort_values("date").reset_index(drop=True)
+
+    calc_rows = get_ilbong_rsi(df.to_dict("records"), tail_n=req_days)
+    out = pd.DataFrame(calc_rows)
+    for col in JISU_COLS:
+        if col not in out.columns:
+            out[col] = None
+    out = out[JISU_COLS].reset_index(drop=True)
+
+    if save_db:
+        create_jisu_fn = getattr(db_mod, "create_tb_jisu", None)
+        insert_jisu_fn = getattr(db_mod, "insert_tb_jisu", None)
+        if callable(create_jisu_fn):
+            create_jisu_fn(verbose=False)
+        if callable(insert_jisu_fn):
+            ok = insert_jisu_fn(out, verbose=False)
+            print(f"[DB] {save_code}: {ok} ({len(out)}행)")
+
+    return out
+
+
 def merge_by_date(ilbong, investor=None, program=None, short=None, code=None, days=None):
     c = str(code or CODE).zfill(6)
     req_days = resolve_days(days)
@@ -534,4 +709,6 @@ def main(codes=None, save_db=True, save_csv=True, days=None):
 
 
 if __name__ == "__main__":
+    # jisu_df = get_jisu("all", days=DAYS, save_db=True)
+    # print(f"코스피 지수: {len(jisu_df)}행")
     main(days=DAYS)

@@ -1,0 +1,906 @@
+﻿<style>
+.east-side {
+    flex: 1;
+    height: 100%;
+    background-color: #ffffff;
+    padding: 3px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+}
+
+.empty-placeholder {
+    margin: auto;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+.empty-placeholder .icon {
+    font-size: 44px;
+    display: block;
+    margin-bottom: 15px;
+}
+
+.chart-section {
+    margin-bottom: 25px;
+}
+
+.chart-section h4 {
+    margin: 0 0 8px 0;
+    font-size: 13px;
+    color: #334155;
+    font-weight: 700;
+}
+
+div[id^="chart-"] table tr td div[style*="z-index: 5"],
+div[id^="chart-"] div[style*="z-index: 5"],
+div[id^="chart-"] span[style*="z-index: 5"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    height: 0 !important;
+}
+</style>
+
+<div class="east-side">
+    <div id="east-analysis-panel" style="height:100%;">
+        <div class="empty-placeholder" style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+            <span class="icon" style="font-size:80px;">🔍📈📊</span>
+            <b style="font-size:38px;">종목을 선택하시면</b>
+            <span style="font-size:35px;">차트 분석이 제공 됩니다.</span>
+        </div>
+    </div>
+</div>
+
+<template id="east-template">
+    <div>
+        <h2 id="east-stock-title" style="margin:0 0 8px 0;font-size:27px;color:#1e293b;">
+            종목명
+            <span id="east-stock-code" style="font-size:18px;color:#64748b;font-weight:normal;">
+                (000000)
+            </span>
+        </h2>
+
+        <table style="width:100%;font-size:12px;border-collapse:collapse;color:#0f172a;font-weight:500;margin-bottom:8px;table-layout:fixed;border:1px solid #dbe4ee;">
+            <tr>
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">업종</td>
+                <td id="fin-sector" style="border:1px solid #dbe4ee;padding:4px 6px; width:140px;">-</td>
+
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">시총</td>
+                <td id="fin-cap" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right; font-size:12px; width:88px;">-</td>
+
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">RSI</td>
+                <td id="fin-rsi" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right;">-</td>
+
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">배당</td>
+                <td id="fin-div" style="border:1px solid #dbe4ee;padding:4px 0px;text-align:right; font-size:10px; width:35px;">-</td>
+            </tr>
+
+            <tr>
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc;">부채</td>
+                <td id="fin-debt" style="border:1px solid #dbe4ee;padding:4px 5px;text-align:left;">-</td>
+
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc;">EPS</td>
+                <td id="fin-eps" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right;">-</td>
+
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc;">PER</td>
+                <td id="fin-per" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right;">-</td>
+
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc;">PBR</td>
+                <td id="fin-pbr" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right;">-</td>
+            </tr>
+        </table>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:25px;">
+        <div class="chart-section">
+            <div id="chart-candle" style="height:220px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#94a3b8;">데이터 수집 중... 🔄</div>
+            <div id="chart-macd" style="height:80px;margin-top:-8px;"></div>
+            <div id="chart-supply" style="height:120px;margin-top:-8px;"></div>
+
+            <div style="width:460px; margin-bottom:20px;">
+                <div style="font-weight:bold; margin-bottom:5px;">📊 매출/영업이익 (분기)</div>
+                <table id="quarter_sales_table" border="1" style="width:460px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                    <thead><tr id="quarter_sales_head" style="background:#f4f4f4;"></tr></thead>
+                    <tbody id="quarter_sales_body"></tbody>
+                </table>
+                <div style="height:180px;"><canvas id="quarter_sales_chart"></canvas></div>
+            </div>
+
+            <div id="asset-wrapper" style="width: 460px;">
+                <div style="font-weight:bold; margin-bottom:5px;">📊 자산/부채 (분기)</div>
+                <table id="quarter_balance_table" border="1" style="width:460px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                    <thead><tr id="quarter_asset_head" style="background:#f4f4f4;"></tr></thead>
+                    <tbody id="quarter_asset_body"></tbody>
+                </table>
+                <div style="height:180px; margin-top:0px;"><canvas id="quarter_asset_chart"></canvas></div>
+            </div>
+
+            <div id="cf-wrapper" style="width: 460px;">
+                <div style="width: 460px;">
+                    <div style="font-weight:bold; margin-bottom:5px;">📊 현금흐름 (분기)</div>
+                    <table id="quarter_cash_table" border="1" style="width:460px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                        <thead><tr id="quarter_cf_head" style="background:#f4f4f4;"></tr></thead>
+                        <tbody id="quarter_cf_body"></tbody>
+                    </table>
+                    <div style="height:180px; margin-top:0px;"><canvas id="quarter_cf_chart"></canvas></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>
+
+<script>
+function formatEastDate(val) {
+    if (!val) return '';
+    const digits = String(val).replace(/\D/g, '').slice(0, 8);
+    if (digits.length === 8) {
+        return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+    }
+    return String(val).slice(0, 10);
+}
+
+function selectStockCard(cardElement, stockCode, stockName) {
+    selectedCode = stockCode;
+    selectedName = stockName;
+
+    document.querySelectorAll('.st-card')
+        .forEach(el => el.classList.remove('active-target'));
+
+    if (cardElement) cardElement.classList.add('active-target');
+
+    const eastPanel = document.getElementById('east-analysis-panel');
+    const template = document.getElementById('east-template');
+
+    eastPanel.innerHTML = template.innerHTML;
+
+    document.getElementById('east-stock-title').childNodes[0].nodeValue = stockName + ' ';
+    document.getElementById('east-stock-code').innerText = `(${stockCode})`;
+
+    Promise.all([
+        fetch(`/ilbong?code=${encodeURIComponent(stockCode)}&days=150`).then(res => res.json()),
+        fetch(`/fin?code=${encodeURIComponent(stockCode)}`).then(res => res.json()).catch(() => ({ data: [] })),
+    ])
+        .then(([ilbongRes, finRes]) => {
+            const rawIlbong = ilbongRes.list_ilbong || [];
+            const finList = finRes.data || [];
+            const qData = finList.filter(i => i['구분'] === '분기');
+
+            const lastIlbong = rawIlbong.length ? rawIlbong[rawIlbong.length - 1] : {};
+            const latestActual = [...qData].reverse().find(i => !String(i['기간'] || '').includes('(E)')) || qData[0] || {};
+            const debtList = qData.slice(-6, -3).map(d => d['부채비율']).filter(v => v != null && !Number.isNaN(Number(v)));
+
+            document.getElementById('fin-sector').innerText = latestActual['업종'] || '';
+            document.getElementById('fin-rsi').innerText = (lastIlbong.rsi14 != null && !Number.isNaN(Number(lastIlbong.rsi14)))
+                ? Number(lastIlbong.rsi14).toFixed(2)
+                : '-';
+            document.getElementById('fin-eps').innerText = Number(latestActual['EPS'] || 0).toLocaleString('ko-KR');
+            document.getElementById('fin-per').innerText = latestActual['PER'] ?? '-';
+            document.getElementById('fin-pbr').innerText = latestActual['PBR'] ?? '-';
+            document.getElementById('fin-div').innerText = `${latestActual['배당'] ?? 0} %`;
+            document.getElementById('fin-cap').innerText = latestActual['시가총액']
+                ? Number(latestActual['시가총액']).toLocaleString('ko-KR') + '억'
+                : '- 억';
+            document.getElementById('fin-debt').innerText = debtList.length
+                ? debtList.map(v => Math.round(Number(v)) + '%').join(' → ')
+                : (latestActual['부채비율'] != null ? Math.round(Number(latestActual['부채비율'])) + '%' : '-');
+
+            showSales('quarter', qData);
+            showSalesChart('quarter_sales_chart', qData);
+
+            showAsset('quarter', qData);
+            showAssetChart('quarter_asset_chart', qData);
+
+            showCF('quarter', qData);
+            showCFChart('quarter_cf_chart', qData);
+
+            const cleanData = rawIlbong
+                .map(item => ({
+                    ...item,
+                    time: formatEastDate(item.date || item.time),
+                    open: Number(item.open ?? 0),
+                    high: Number(item.high ?? 0),
+                    low: Number(item.low ?? 0),
+                    close: Number(item.close ?? 0),
+                    volume: Number(item.volume ?? 0),
+                }))
+                .filter(item => item.time && !Number.isNaN(item.close))
+                .sort((a, b) => new Date(a.time) - new Date(b.time));
+
+            if (!cleanData.length) {
+                document.getElementById('chart-candle').innerText = "일봉 데이터가 없습니다. 📭";
+                return;
+            }
+
+            renderTradingViewCandle(cleanData);
+        })
+        .catch(err => {
+            console.error("일봉/재무 통신 오류:", err);
+            const candleEl = document.getElementById('chart-candle');
+            if (candleEl) candleEl.innerText = "데이터 로드 실패 ❌";
+        });
+}
+
+function renderTradingViewCandle(data) {
+    const container = document.getElementById('chart-candle');
+    container.innerHTML = '';
+
+    const chart = LightweightCharts.createChart(container, {
+        width: container.clientWidth,
+        height: 220,
+        localization: {
+            locale: 'ko-KR',
+            dateFormat: 'MM/dd',
+            priceFormatter: (price) => Math.round(price).toLocaleString('ko-KR'),
+            timeFormatter: (time) => {
+                const d = new Date(time);
+                return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+            }
+        },
+        layout: {
+            background: { type: LightweightCharts.ColorType.Solid, color: '#ffffff' },
+            textColor: '#475569',
+            fontSize: 10,
+            attributionLogo: false
+        },
+        grid: {
+            vertLines: { color: '#f1f5f9' },
+            horzLines: { color: '#f1f5f9' }
+        },
+        crosshair: {
+            mode: LightweightCharts.CrosshairMode.Normal,
+            vertLine: { visible: true, style: 2 },
+            horzLine: { visible: false }
+        },
+        rightPriceScale: {
+            borderColor: '#e2e8f0',
+            autoScale: true,
+            scaleMargins: { top: 0, bottom: 0.05 },
+            entireTextOnly: true,
+            minimumWidth: 51,
+        },
+        timeScale: {
+            rightOffset: 0,
+            fixRightEdge: true,
+            lockVisibleTimeRangeOnResize: true,
+            borderColor: '#e2e8f0',
+            timeVisible: true,
+            secondsVisible: false,
+            tickMarkFormatter: (time) => {
+                const date = new Date(time);
+                return `${date.getMonth() + 1}/${date.getDate()}`;
+            }
+        },
+        handleScroll: {
+            mouseWheel: true,
+            pressedMouseMove: true,
+            horzTouchDrag: true,
+            vertTouchDrag: false
+        },
+        handleScale: {
+            mouseWheel: true,
+            pinch: true,
+            axisPressedMouseMove: true
+        }
+    });
+
+    const maSettings = [
+        { key: 'ma5', color: '#FF9800', width: 1 },
+        { key: 'ma20', color: '#9C27B0', width: 1 },
+        { key: 'ma60', color: '#2196F3', width: 1 },
+        { key: 'ma120', color: '#F44336', width: 1 }
+    ];
+
+    maSettings.forEach(ma => {
+        const series = chart.addSeries(
+            LightweightCharts.LineSeries,
+            {
+                color: ma.color,
+                lineWidth: ma.width,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false
+            }
+        );
+
+        series.setData(
+            data
+                .filter(d => d[ma.key] != null)
+                .map(d => ({
+                    time: d.time,
+                    value: Number(d[ma.key])
+                }))
+        );
+    });
+
+    const volumeSeries = chart.addSeries(
+        LightweightCharts.HistogramSeries,
+        {
+            priceFormat: { type: 'volume' },
+            priceScaleId: 'volume',
+            priceLineVisible: false,
+            lastValueVisible: false
+        }
+    );
+
+    chart.priceScale('right').applyOptions({
+        scaleMargins: { top: 0.05, bottom: 0.25 }
+    });
+
+    chart.priceScale('volume').applyOptions({
+        scaleMargins: { top: 0.75, bottom: 0 }
+    });
+
+    volumeSeries.setData(
+        data.map(d => ({
+            time: d.time,
+            value: d.volume || 0,
+            color: d.close >= d.open ? '#ef4444' : '#2563eb'
+        }))
+    );
+
+    chart.timeScale().fitContent();
+
+    const totalCount = data.length;
+    if (totalCount > 60) {
+        chart.timeScale().setVisibleLogicalRange({
+            from: totalCount - 60,
+            to: totalCount - 1
+        });
+    }
+
+    const resizeObserver = new ResizeObserver(entries => {
+        for (let entry of entries) {
+            if (document.getElementById('chart-candle')) {
+                const { width } = entry.contentRect;
+                chart.resize(width, 220);
+            }
+        }
+    });
+    resizeObserver.observe(container);
+
+    const candlestickSeries = chart.addSeries(
+        LightweightCharts.CandlestickSeries,
+        {
+            upColor: '#ef4444',
+            downColor: '#2563eb',
+            borderUpColor: '#ef4444',
+            borderDownColor: '#2563eb',
+            wickUpColor: '#ef4444',
+            wickDownColor: '#2563eb',
+            priceFormat: { type: 'price', precision: 0, minMove: 1 },
+            priceLineVisible: false
+        }
+    );
+    candlestickSeries.setData(data);
+
+    const macdContainer = document.getElementById('chart-macd');
+    macdContainer.innerHTML = '';
+    const macdChart = LightweightCharts.createChart(
+        macdContainer,
+        {
+            width: macdContainer.clientWidth,
+            height: 80,
+            handleScroll: false,
+            handleScale: false,
+            crosshair: {
+                mode: LightweightCharts.CrosshairMode.Normal,
+                vertLine: { visible: true, style: 2 },
+                horzLine: { visible: false }
+            },
+            localization: { priceFormatter: (price) => Math.round(price).toLocaleString('ko-KR') },
+            layout: {
+                background: { type: LightweightCharts.ColorType.Solid, color: '#ffffff' },
+                textColor: '#64748b',
+                fontSize: 9,
+                attributionLogo: false
+            },
+            grid: {
+                vertLines: { visible: false },
+                horzLines: { visible: false }
+            },
+            rightPriceScale: {
+                visible: true,
+                minimumWidth: 51,
+                scaleMargins: { top: 0.15, bottom: 0.15 }
+            },
+            timeScale: { visible: false }
+        }
+    );
+
+    const macdHistSeries = macdChart.addSeries(
+        LightweightCharts.HistogramSeries,
+        { priceLineVisible: false, lastValueVisible: false }
+    );
+    macdHistSeries.setData(
+        data
+            .filter(d => d.macd != null && d.macd9 != null)
+            .map(d => ({
+                time: d.time,
+                value: Number(d.macd) - Number(d.macd9),
+                color: (Number(d.macd) - Number(d.macd9)) >= 0 ? 'rgba(214,0,0,0.5)' : 'rgba(0,87,216,0.5)'
+            }))
+    );
+
+    const macd9Series = macdChart.addSeries(
+        LightweightCharts.LineSeries,
+        { color: '#FF9800', lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }
+    );
+    macd9Series.setData(
+        data.filter(d => d.macd9 != null).map(d => ({ time: d.time, value: Number(d.macd9) }))
+    );
+
+    const macdSeries = macdChart.addSeries(
+        LightweightCharts.LineSeries,
+        { color: '#1976D2', lineWidth: 1.5, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }
+    );
+    macdSeries.setData(
+        data.filter(d => d.macd != null).map(d => ({ time: d.time, value: Number(d.macd) }))
+    );
+
+    const macdLabel = document.createElement('div');
+    macdLabel.innerHTML = 'MACD';
+    macdLabel.style.cssText = 'position:absolute;left:8px;top:4px;font-size:21px;font-weight:bold;color:#1976D2;pointer-events:none;z-index:10;';
+    macdContainer.style.position = 'relative';
+    macdContainer.appendChild(macdLabel);
+
+    const supplyContainer = document.getElementById('chart-supply');
+    supplyContainer.innerHTML = '';
+    const supplyChart = LightweightCharts.createChart(
+        supplyContainer,
+        {
+            width: supplyContainer.clientWidth,
+            height: 120,
+            handleScroll: false,
+            handleScale: false,
+            crosshair: {
+                mode: LightweightCharts.CrosshairMode.Normal,
+                vertLine: { visible: true, style: 2 },
+                horzLine: { visible: false }
+            },
+            localization: {
+                priceFormatter: (price) => {
+                    const v = Math.round(price);
+                    if (Math.abs(v) >= 1000) return Math.round(v / 1000).toLocaleString('ko-KR') + '천';
+                    return v.toLocaleString('ko-KR');
+                }
+            },
+            layout: {
+                background: { type: LightweightCharts.ColorType.Solid, color: '#ffffff' },
+                textColor: '#64748b',
+                fontSize: 9,
+                attributionLogo: false
+            },
+            rightPriceScale: {
+                minimumWidth: 51,
+                scaleMargins: { top: 0.05, bottom: 0.05 }
+            },
+            grid: {
+                vertLines: { visible: false },
+                horzLines: { visible: false }
+            },
+            timeScale: { visible: false }
+        }
+    );
+
+    const flowLegend = document.createElement('div');
+    flowLegend.innerHTML = `
+<span style="color:rgb(214,0,0);font-weight:bold;font-size:15px;">개인</span>
+<span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold;font-size:15px;">외국인</span>
+<span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold;font-size:15px;">기관</span>
+`;
+    flowLegend.style.cssText = 'position:absolute;left:8px;top:4px;font-size:8px;z-index:10;pointer-events:none;';
+    supplyContainer.style.position = 'relative';
+    supplyContainer.appendChild(flowLegend);
+
+    const personalSeries = supplyChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+    personalSeries.setData(
+        data.filter(d => d.개인 != null).map(d => ({ time: d.time, value: Number(d.개인), color: 'rgb(235,90,90)' }))
+    );
+
+    const foreignerSeries = supplyChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+    foreignerSeries.setData(
+        data.filter(d => d.외국인 != null).map(d => ({ time: d.time, value: Number(d.외국인), color: 'rgb(90,160,245)' }))
+    );
+
+    const instituteSeries = supplyChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+    instituteSeries.setData(
+        data.filter(d => d.기관 != null).map(d => ({ time: d.time, value: Number(d.기관), color: 'rgb(245,205,90)' }))
+    );
+
+    chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+        if (range) {
+            macdChart.timeScale().setVisibleLogicalRange(range);
+            supplyChart.timeScale().setVisibleLogicalRange(range);
+        }
+    });
+
+    const zeroLineSeries = supplyChart.addSeries(
+        LightweightCharts.LineSeries,
+        { color: '#000000', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }
+    );
+
+    const zeroData = data.map(d => ({ time: d.time, value: 0 }));
+    const lastDate = new Date(data[data.length - 1].time);
+    lastDate.setDate(lastDate.getDate() + 30);
+    zeroData.push({
+        time: lastDate.toISOString().slice(0, 10),
+        value: 0
+    });
+    zeroLineSeries.setData(zeroData);
+}
+</script>
+
+<script>
+function showSales(type, data) {
+    const head = document.getElementById(type + '_sales_head');
+    const body = document.getElementById(type + '_sales_body');
+    const wrapper = head.closest('div');
+    const chart = document.getElementById(type + '_sales_chart');
+
+    if (!data || data.length === 0) {
+        head.innerHTML = '';
+        body.innerHTML = '';
+        if (chart) chart.parentElement.style.display = 'none';
+        wrapper.querySelectorAll('.empty-msg').forEach(e => e.remove());
+
+        const msg = document.createElement('div');
+        msg.className = 'empty-msg';
+        msg.style.cssText = 'color:#64748b;font-size:16px;font-weight:600;margin-top:10px;';
+        msg.innerText = '재무 데이터가 준비되지 않았습니다.\n\n';
+        wrapper.appendChild(msg);
+        return;
+    }
+
+    if (chart) chart.parentElement.style.display = 'block';
+
+    const fmt = p => {
+        const s = String(p || '').trim().replace(' (IFRS별도)', '');
+        const x = s.split('/');
+        return (x[0] ? x[0].slice(2) : '') + '/' + (x[1] || '');
+    };
+
+    head.innerHTML = '<th>(억)</th>';
+    data.forEach((d, i) => {
+        const th = document.createElement('th');
+        th.innerText = fmt(d.기간);
+        th.style.cssText =
+            `padding:0px;font-size:12px;border:1px solid #ddd;
+             background:${i >= data.length - 3 ? '#eee' : '#f4f4f4'};
+             color:${i >= data.length - 3 ? '#777' : '#000'};`;
+        const isE = String(d.기간 || '').includes('(E)');
+        th.style.width = isE ? '53px' : 'auto';
+        head.appendChild(th);
+    });
+
+    const fields = [
+        { key: '매출', label: '매출' },
+        { key: '영업이익', label: '영익' }
+    ];
+
+    body.innerHTML = '';
+    fields.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td style="text-align:center;font-size:12px;background:#fafafa;">${f.label}</td>`;
+
+        data.forEach((d, i) => {
+            const td = document.createElement('td');
+            const val = d[f.key] ?? 0;
+            td.style.cssText =
+                `text-align:right;padding:0px;border:1px solid #ddd;
+                 font-size:12px;
+                 ${i >= data.length - 3 ? 'background:#eee;color:#777;' : ''}
+                 ${f.key === '영업이익' && val < 0 ? 'color:red;' : ''}`;
+            td.innerText = Number(val).toLocaleString();
+            tr.appendChild(td);
+        });
+
+        body.appendChild(tr);
+    });
+}
+
+function showSalesChart(canvasId, data) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const chartKey = canvasId + 'Obj';
+    if (window[chartKey]) window[chartKey].destroy();
+
+    const backgroundPlugin = {
+        id: 'customCanvasBackgroundColor',
+        beforeDraw: (chart) => {
+            const { ctx, chartArea: { top, bottom }, scales: { x } } = chart;
+            const meta = chart.getDatasetMeta(0);
+            const dataset = meta.data;
+            const threshold = dataset.length - 3;
+            ctx.save();
+            ctx.fillStyle = '#eeeeee';
+            for (let i = threshold; i < dataset.length; i++) {
+                const start = x.getPixelForValue(i - 0.5);
+                const end = x.getPixelForValue(i + 0.5);
+                ctx.fillRect(start, top, end - start, bottom - top);
+            }
+            ctx.restore();
+        }
+    };
+
+    window[chartKey] = new Chart(ctx, {
+        type: 'bar',
+        plugins: [backgroundPlugin],
+        data: {
+            labels: data.map(d => {
+                let clean = String(d.기간 || '').replace(' (IFRS별도)', '').trim();
+                let parts = clean.split('/');
+                let year = parts[0] || '';
+                let month = parts[1] || '';
+                if (year.length === 4) year = year.slice(2);
+                return year + '/' + month;
+            }),
+            datasets: [
+                { label: '매출', data: data.map(d => d.매출), backgroundColor: '#475569' },
+                { label: '영업이익 (억원)', data: data.map(d => d.영업이익), backgroundColor: '#ef4444' }
+            ]
+        },
+        options: {
+            animation: false,
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { font: { size: 14 }, color: '#000000' } } },
+            scales: {
+                x: { ticks: { font: { size: 14 }, color: '#000000', autoSkip: false, maxRotation: 0, minRotation: 0 } },
+                y: { beginAtZero: true, ticks: { font: { size: 9 } } }
+            }
+        }
+    });
+}
+
+function showAsset(type, data) {
+    const head = document.getElementById(type + '_asset_head');
+    const body = document.getElementById(type + '_asset_body');
+    const wrapper = head.closest('div');
+    const chartCanvas = document.getElementById(type + '_asset_chart');
+
+    const fmt = p => {
+        const s = String(p || '').trim().replace(' (IFRS별도)', '');
+        const x = s.split('/');
+        return (x[0] ? x[0].slice(2) : '') + '/' + (x[1] || '');
+    };
+
+    if (!data || data.length === 0) {
+        head.innerHTML = '';
+        body.innerHTML = '';
+        if (chartCanvas) chartCanvas.parentElement.style.display = 'none';
+        wrapper.querySelectorAll('.empty-msg').forEach(e => e.remove());
+
+        const msg = document.createElement('div');
+        msg.className = 'empty-msg';
+        msg.style.cssText = 'color:#64748b;font-size:16px;font-weight:600;margin-top:10px;';
+        msg.innerText = '재무 데이터가 준비되지 않았습니다.\n\n\n';
+        wrapper.appendChild(msg);
+        return;
+    }
+
+    if (chartCanvas) chartCanvas.parentElement.style.display = 'block';
+
+    head.innerHTML = '<th>(억)</th>';
+    data.forEach((d, i) => {
+        const th = document.createElement('th');
+        th.innerText = fmt(d.기간);
+        th.style.cssText =
+            `padding:0px;font-size:12px;border:1px solid #ddd;
+             background:${i >= data.length - 3 ? '#eee' : '#f4f4f4'};
+             color:${i >= data.length - 3 ? '#777' : '#000'};`;
+        const isE = String(d.기간 || '').includes('(E)');
+        th.style.width = isE ? '53px' : 'auto';
+        head.appendChild(th);
+    });
+
+    const fields = [
+        { key: '자산', label: '자산' },
+        { key: '부채', label: '부채' }
+    ];
+
+    body.innerHTML = '';
+    fields.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td style="text-align:center;font-size:12px;background:#fafafa;">${f.label}</td>`;
+
+        data.forEach((d, i) => {
+            const td = document.createElement('td');
+            const val = d[f.key] ?? 0;
+            td.style.cssText =
+                `text-align:right;padding:0px;border:1px solid #ddd;
+                 font-size:12px;
+                 ${i >= data.length - 3 ? 'background:#eee;color:#777;' : ''}
+                 ${val < 0 ? 'color:red;' : ''}`;
+            td.innerText = Number(val).toLocaleString();
+            tr.appendChild(td);
+        });
+
+        body.appendChild(tr);
+    });
+}
+
+function showAssetChart(canvasId, data) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const chartKey = canvasId + 'Obj';
+    if (window[chartKey]) window[chartKey].destroy();
+
+    const backgroundPlugin = {
+        id: 'customCanvasBackgroundColor',
+        beforeDraw: (chart) => {
+            const { ctx, chartArea: { top, bottom }, scales: { x } } = chart;
+            const meta = chart.getDatasetMeta(0);
+            const dataset = meta.data;
+            const threshold = dataset.length - 3;
+            ctx.save();
+            ctx.fillStyle = '#eeeeee';
+            for (let i = threshold; i < dataset.length; i++) {
+                const start = x.getPixelForValue(i - 0.5);
+                const end = x.getPixelForValue(i + 0.5);
+                ctx.fillRect(start, top, end - start, bottom - top);
+            }
+            ctx.restore();
+        }
+    };
+
+    window[chartKey] = new Chart(ctx, {
+        type: 'bar',
+        plugins: [backgroundPlugin],
+        data: {
+            labels: data.map(d => {
+                let clean = String(d.기간 || '').replace(' (IFRS별도)', '').trim();
+                let parts = clean.split('/');
+                let year = parts[0] || '';
+                let month = parts[1] || '';
+                if (year.length === 4) year = year.slice(2);
+                return year + '/' + month;
+            }),
+            datasets: [
+                { label: '자산', data: data.map(d => d.자산), backgroundColor: '#1e40af' },
+                { label: '부채', data: data.map(d => d.부채), backgroundColor: '#fbbf24' }
+            ]
+        },
+        options: {
+            animation: false,
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { font: { size: 14 }, color: '#000000' } } },
+            scales: {
+                x: { ticks: { font: { size: 14 }, color: '#000000', autoSkip: false, maxRotation: 0, minRotation: 0 } },
+                y: { ticks: { font: { size: 9 } } }
+            }
+        }
+    });
+}
+
+function showCF(type, data) {
+    const head = document.getElementById(type + '_cf_head');
+    const body = document.getElementById(type + '_cf_body');
+    const wrapper = head.closest('div');
+    const chart = document.getElementById(type + '_cf_chart');
+
+    const fmt = p => {
+        const s = String(p || '').trim().replace(' (IFRS별도)', '');
+        const x = s.split('/');
+        return (x[0] ? x[0].slice(2) : '') + '/' + (x[1] || '');
+    };
+
+    if (!data || data.length === 0) {
+        head.innerHTML = '';
+        body.innerHTML = '';
+        if (chart) chart.parentElement.style.display = 'none';
+        wrapper.querySelectorAll('.empty-msg').forEach(e => e.remove());
+
+        const msg = document.createElement('div');
+        msg.className = 'empty-msg';
+        msg.style.cssText = 'color:#64748b;font-size:16px;font-weight:600;margin-top:10px;';
+        msg.innerText = '재무 데이터가 준비되지 않았습니다';
+        wrapper.appendChild(msg);
+        return;
+    }
+
+    if (chart) chart.parentElement.style.display = 'block';
+
+    head.innerHTML = '<th>(억)</th>';
+    data.forEach((d, i) => {
+        const th = document.createElement('th');
+        th.innerText = fmt(d.기간);
+        th.style.cssText =
+            `padding:0px;font-size:12px;border:1px solid #ddd;
+             background:${i >= data.length - 3 ? '#eee' : '#f4f4f4'};
+             color:${i >= data.length - 3 ? '#777' : '#000'};`;
+        const isE = String(d.기간 || '').includes('(E)');
+        th.style.width = isE ? '53px' : 'auto';
+        head.appendChild(th);
+    });
+
+    const fields = [
+        { key: 'FCF', label: 'FCF' },
+        { key: '영업현금흐름', label: '영업' },
+        { key: '투자현금흐름', label: '투자' },
+        { key: '재무현금흐름', label: '재무' }
+    ];
+
+    body.innerHTML = '';
+    fields.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td style="text-align:center;font-size:12px;background:#fafafa;">${f.label}</td>`;
+
+        data.forEach((d, i) => {
+            const td = document.createElement('td');
+            const val = d[f.key] ?? 0;
+            td.style.cssText =
+                `text-align:right;padding:0px;border:1px solid #ddd;
+                 font-size:12px;
+                 ${i >= data.length - 3 ? 'background:#eee;color:#777;' : ''}
+                 ${val < 0 ? 'color:red;' : ''}`;
+            td.innerText = Number(val).toLocaleString();
+            tr.appendChild(td);
+        });
+
+        body.appendChild(tr);
+    });
+}
+
+function showCFChart(canvasId, data) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const chartKey = canvasId + 'Obj';
+    if (window[chartKey]) window[chartKey].destroy();
+
+    const backgroundPlugin = {
+        id: 'cfBackgroundPlugin',
+        beforeDraw: (chart) => {
+            const { ctx, chartArea: { top, bottom }, scales: { x } } = chart;
+            const meta = chart.getDatasetMeta(0);
+            const dataset = meta.data;
+            const threshold = dataset.length - 3;
+            ctx.save();
+            ctx.fillStyle = '#eeeeee';
+            for (let i = threshold; i < dataset.length; i++) {
+                const start = x.getPixelForValue(i - 0.5);
+                const end = x.getPixelForValue(i + 0.5);
+                ctx.fillRect(start, top, end - start, bottom - top);
+            }
+            ctx.restore();
+        }
+    };
+
+    window[chartKey] = new Chart(ctx, {
+        type: 'bar',
+        plugins: [backgroundPlugin],
+        data: {
+            labels: data.map(d => {
+                let clean = String(d.기간 || '').replace(' (IFRS별도)', '').trim();
+                let parts = clean.split('/');
+                let year = parts[0] || '';
+                let month = parts[1] || '';
+                if (year.length === 4) year = year.slice(2);
+                return year + '/' + month;
+            }),
+            datasets: [
+                { label: 'FCF', data: data.map(d => d.FCF ?? 0), type: 'line', borderColor: '#10b981', borderWidth: 2, fill: false, tension: 0 },
+                { label: '영업', data: data.map(d => d.영업현금흐름 ?? 0), backgroundColor: '#3b82f6' },
+                { label: '투자', data: data.map(d => d.투자현금흐름 ?? 0), backgroundColor: '#ef4444' },
+                { label: '재무', data: data.map(d => d.재무현금흐름 ?? 0), backgroundColor: '#f59e0b' },
+            ]
+        },
+        options: {
+            animation: false,
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { font: { size: 14 }, color: '#000000' } } },
+            scales: {
+                x: { ticks: { font: { size: 14 }, color: '#000000', autoSkip: false, maxRotation: 0, minRotation: 0 } },
+                y: { ticks: { font: { size: 9 } } }
+            }
+        }
+    });
+}
+</script>

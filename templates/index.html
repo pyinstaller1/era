@@ -1,0 +1,1653 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>증권 통합 시스템</title>
+
+    <script src="/static/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard-subset.css">
+    <script src="/static/chart.js"></script>
+
+    <style>
+        body { margin: 0; height: 100vh; overflow: hidden; font-family: 'Pretendard', sans-serif; }
+
+        .main-layout {
+            display: grid;
+            grid-template-columns: 400px 730px 1fr;
+            height: 100vh;
+        }
+
+        .left-panel { border-right: 1px solid #ccc; display: flex; flex-direction: column; overflow: hidden; }
+        .center-panel { border-right: 1px solid #ccc; padding: 15px; overflow-y: auto; background: #fff; }
+        .right-panel { padding: 15px; overflow-y: auto; background: #fff; }
+
+        .tab-wrapper { position: relative; display: flex; align-items: center; background: #eee; border-bottom: 1px solid #ccc; }
+        .tab-menu { display: flex; overflow-x: auto; flex: 1; scrollbar-width: none; white-space: nowrap; }
+        .tab-menu::-webkit-scrollbar { display: none; }
+
+        .nav-btn { background: #ddd; border: none; cursor: pointer; padding: 8px 4px; z-index: 10; transition: opacity 0.3s; }
+        .tab-btn { padding: 6px 12px; border: none; cursor: pointer; background: #eee; font-size: 12px; border-right: 1px solid #ccc; }
+        .tab-btn.active { background: #4a90e2; color: white; font-weight: bold; }
+        .tab-btn:hover { background: #4a90e2; color: white; font-weight: bold; }
+
+        .stock-list { flex: 1; overflow-y: auto; max-height: 610px; min-height: 610px; }
+
+        table { width: 100%; border-collapse: collapse; }
+        th { background: #f8f8f8; position: sticky; top: 0; padding: 8px; font-size: 12px; border-bottom: 1px solid #ccc; table-layout: fixed; z-index: 2; }
+        thead th {
+            padding: 4px 8px;
+            font-size: 15px;
+            height: 23px;
+        }
+        td { padding: 6px 4px; border-bottom: 1px solid #eee; font-size: 10px; }
+        .col-no { color: #999; font-size: 11px; text-align: center; }
+        .col-name { text-align: left; width: 178px; }
+        .col-price { text-align: right; width: 60px; }
+        .col-num { text-align: right; width: 48px; }
+        .col-rsi-style { font-size: 11px; text-align: right; width: 31px; }
+        .col-cap-style { font-size: 10px; color: #888; text-align: right; width: 78px; }
+
+        .rate-pos { color: #d9534f; font-weight: bold; }
+        .rate-neg { color: #337ab7; font-weight: bold; }
+
+        .rsi-high { color: #d9534f; font-weight: bold; }
+        .rsi-low { color: #337ab7; font-weight: bold; }
+
+        tbody tr:hover { background-color: #e3f2fd; }
+        .table-gwansim tbody tr { cursor: pointer; }
+
+        #kospi-layer {
+            display: none;
+            position: absolute;
+            font-size: 14px;
+            top: 100%;
+            left: 0;
+            width: 230px;
+            max-height: 300px;
+            overflow-y: auto;
+            background: #fff;
+            border: 1px solid #ccc;
+            z-index: 9999;
+            box-sizing: border-box;
+        }
+
+        .search-wrapper {
+            background: #f8f9fa;
+            border-bottom: 1px solid #e1e4e8;
+        }
+
+        #search-input {
+            border-radius: 5px 0 0 5px;
+            transition: border-color 0.2s;
+        }
+
+        #search-input:focus {
+            border-color: #4a90e2;
+            outline: none;
+        }
+
+        button {
+            border-radius: 5px;
+            font-weight: 550;
+            transition: opacity 0.2s;
+        }
+
+        .search-wrapper button[onclick="searchFromLeft()"] {
+            border-radius: 0 5px 5px 0 !important;
+            background: #2563eb !important;
+        }
+
+        .search-wrapper a button {
+            background: #ffffff !important;
+            color: #374151 !important;
+            border-radius: 5px !important;
+        }
+
+        .search-wrapper a button:hover {
+            background: #f0f7ff !important;
+        }
+
+        #ohlcv-hud {
+            display: none;
+            position: absolute;
+            top: 0px;
+            left: 7px;
+            z-index: 20;
+            pointer-events: none;
+            background: rgba(255, 255, 255, 0.96);
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 2px 7px;
+            font-size: 11px;
+            line-height: 1.28;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        #ohlcv-hud .hud-meta {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 10px;
+            color: #64748b;
+        }
+        #ohlcv-hud .hud-date {
+            font-weight: 700;
+            color: #475569;
+        }
+        #ohlcv-hud .hud-line {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        #ohlcv-hud .hud-up {
+            color: #d60000;
+            font-weight: 600;
+        }
+        #ohlcv-hud .hud-down {
+            color: #0057d8;
+            font-weight: 600;
+        }
+
+        #rsi-hud {
+            display: none;
+            position: absolute;
+            top: 4px;
+            left: 7px;
+            z-index: 20;
+            pointer-events: none;
+            background: rgba(255, 255, 255, 0.96);
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 1px 6px;
+            font-size: 11px;
+            line-height: 1.3;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        #ilbong-table-wrapper table {
+            width: 100% !important;
+            min-width: 0;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+        #ilbong-table-wrapper th,
+        #ilbong-table-wrapper td {
+            padding: 4px 4px !important;
+            font-size: 12px !important;
+            height: 24px;
+            white-space: nowrap;
+            box-sizing: border-box;
+        }
+        #ilbong-table-wrapper thead th {
+            text-align: center !important;
+        }
+        #ilbong-table-wrapper thead th:nth-child(3) {
+            text-align: right !important;
+            padding-right: 16px !important;
+        }
+        #ilbong-table-wrapper thead th:nth-child(4),
+        #ilbong-table-wrapper thead th:nth-child(5),
+        #ilbong-table-wrapper thead th:nth-child(6) {
+            text-align: right !important;
+            padding-right: 14px !important;
+        }
+        #ilbong-table-wrapper th:nth-child(1),
+        #ilbong-table-wrapper td:nth-child(1) { width: 72px; text-align: center; }
+        #ilbong-table-wrapper th:nth-child(2),
+        #ilbong-table-wrapper td:nth-child(2) { width: 88px; }
+        #ilbong-table-wrapper td:nth-child(2) {
+            text-align: right !important;
+            padding-right: 10px !important;
+        }
+        #ilbong-table-wrapper th:nth-child(3),
+        #ilbong-table-wrapper td:nth-child(3) { width: 68px; }
+        #ilbong-table-wrapper td:nth-child(3) {
+            text-align: right !important;
+            padding-right: 16px !important;
+        }
+        #ilbong-table-wrapper th:nth-child(4),
+        #ilbong-table-wrapper td:nth-child(4) { width: 124px; }
+        #ilbong-table-wrapper td:nth-child(4) {
+            text-align: right !important;
+            padding-left: 36px !important;
+            padding-right: 14px !important;
+        }
+        #ilbong-table-wrapper th:nth-child(5),
+        #ilbong-table-wrapper td:nth-child(5) { width: 94px; }
+        #ilbong-table-wrapper td:nth-child(5) {
+            text-align: right !important;
+            padding-left: 14px !important;
+            padding-right: 14px !important;
+        }
+        #ilbong-table-wrapper th:nth-child(6),
+        #ilbong-table-wrapper td:nth-child(6) { width: 94px; }
+        #ilbong-table-wrapper td:nth-child(6) {
+            text-align: right !important;
+            padding-left: 14px !important;
+            padding-right: 14px !important;
+        }
+        #ilbong-table-wrapper .price-arrow {
+            display: inline-block;
+            width: 12px;
+            text-align: center;
+            font-size: 10px;
+            margin-left: 3px;
+        }
+        #ilbong-table-wrapper .price-arrow.empty {
+            visibility: hidden;
+        }
+
+        .right-panel table {
+            width: 510px !important;
+            table-layout: fixed;
+            border-collapse: collapse;
+            font-variant-numeric: tabular-nums;
+        }
+        .right-panel th,
+        .right-panel td {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+
+<div class="main-layout">
+    <div class="left-panel">
+        <div class="search-wrapper" style="display: flex; align-items: center; gap: 0; height: 35px; padding: 5px;">
+            <div class="search-input-wrapper" style="position: relative; display: flex; height: 100%; align-items: center;">
+                <input type="text" id="search-input" placeholder="종목 검색" autocomplete="off"
+                       style="height: 33px; width: 150px; border: 1px solid #555; padding: 0px 20px 1px 8px; box-sizing: border-box; font-size:14px; border-right: none;">
+                <span id="clear-btn" style="position: absolute; right: 5px; cursor: pointer; color: #999; display: none; font-weight: bold;">×</span>
+                <div id="kospi-layer" style="margin-top: -1px;"></div>
+            </div>
+
+            <button onclick="searchFromLeft()"
+                    style="height: 33px; cursor: pointer; background: #4a90e2; color: #fff; border: 1px solid #333; margin-top: -1px; padding: 0 8px;">
+                검색
+            </button>
+
+            <div style="display: flex; gap: 5px; margin-left: auto; height: 100%;">
+                <a href="/gwansim" style="text-decoration: none; height: 100%;">
+                    <button type="button" style="height: 34px; background: #ffffff; border: 1px solid #555; color: #111111; padding: 0 5px; cursor: pointer;">⭐ 관심종목</button>
+                </a>
+                <a href="/strategy" style="text-decoration: none; height: 100%;">
+                    <button type="button" style="height: 34px; background: #ffffff; border: 1px solid #555; color: #111111; padding: 0 5px; cursor: pointer;">🚀 매매전략</button>
+                </a>
+            </div>
+        </div>
+
+        <div class="tab-wrapper">
+            <button id="btn-left" class="nav-btn" onclick="scrollTabs(-150)">◀</button>
+            <div id="tab-container" class="tab-menu" onscroll="updateArrows()">
+                {% for group in groups %}
+                <button class="tab-btn {% if loop.first %}active{% endif %}" onclick="openGroup(event, '{{ group.id }}')">
+                    {{ group.name }}
+                </button>
+                {% endfor %}
+            </div>
+            <button id="btn-right" class="nav-btn" onclick="scrollTabs(150)">▶</button>
+        </div>
+
+        {% for group in groups %}
+        <div id="group-{{ group.id }}" class="stock-list" style="display: {% if loop.first %}block{% else %}none{% endif %};">
+            <table class="table-gwansim">
+                <thead>
+                    <tr>
+                        <th class="col-no"></th>
+                        <th onclick="sortTable(this, 1)">종목명</th>
+                        <th onclick="sortTable(this, 2)" style="text-align: right;">현재가</th>
+                        <th onclick="sortTable(this, 3)" style="text-align: right;">등락</th>
+                        <th onclick="sortTable(this, 4)" style="text-align: right;">RSI</th>
+                        <th onclick="sortTable(this, 5)">시총</th>
+                    </tr>
+                </thead>
+                <tbody id="stock-table-body-{{ group.id }}">
+                    {% for stock in group.stocks %}
+                    <tr data-code="{{ stock.shcode | e }}" data-name="{{ stock.hname | e }}" onclick="selectFromRow(this)">
+                        <td class="col-no">{{ loop.index }}</td>
+                        <td class="col-name" style="font-size:15px;">{{ stock.hname }}</td>
+                        <td class="col-price" style="font-size:14px;">{{ stock.price }}</td>
+                        <td class="col-num {% if '+' in stock.rate %}rate-pos{% else %}rate-neg{% endif %}" style="font-size: 11px;">
+                            {{ stock.rate }}
+                        </td>
+                        <td class="col-rsi-style {% if stock.rsi is not none and stock.rsi >= 70 %}rsi-high{% elif stock.rsi is not none and stock.rsi <= 30 %}rsi-low{% endif %}" style="font-size:11px;">
+                            {{ stock.rsi if stock.rsi is not none else "-" }}
+                        </td>
+                        <td class="col-cap-style">{{ stock.cap or "0" }}억</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endfor %}
+
+        <div style="margin:8px 0 6px 5px; display:flex; gap:5px; align-items:center;">
+            <button type="button" onclick="location.href='/fin/view?code='+(currentCode||'005930')+'&name='+encodeURIComponent(currentName||'삼성전자')"
+                    onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
+                    style="width:90px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;">
+                📊 재무분석
+            </button>
+
+            <button type="button"
+                    onclick="location.href='/golden'"
+                    onmouseover="this.style.background='#f0f7ff'"
+                    onmouseout="this.style.background='#ffffff'"
+                    style="width:90px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;">
+                🟡 Golden
+            </button>
+
+            <button type="button"
+                    onclick="location.href='/jisu'"
+                    onmouseover="this.style.background='#f0f7ff'"
+                    onmouseout="this.style.background='#ffffff'"
+                    style="width:60px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 4px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                📈 지수
+            </button>
+
+            <button type="button"
+                    onclick="location.href='/macro'"
+                    onmouseover="this.style.background='#f0f7ff'"
+                    onmouseout="this.style.background='#ffffff'"
+                    style="width:96px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 6px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                🌐 경제지표
+            </button>
+        </div>
+
+        <div class="analysis-dashboard" style="padding: 18px; border-top: 2px solid #eee; background: #fafafa;">
+            <div id="analysis-title" style="font-size: 27px; font-weight: 800; margin-top: 20px; margin-bottom: 8px; color: #111;">종목을 선택하세요</div>
+
+            <table id="table-fin" style="width:100%;border-collapse:collapse;color:#0f172a;font-weight:500;margin-bottom:8px;table-layout:fixed;border:1px solid #cbd5e1;background:#ffffff;">
+                <tr>
+                    <td style="padding:4px 6px;font-weight:700;border:1px solid #cbd5e1;background:#e8eef6;color:#334155;font-size:12px;width:21px;">업종</td>
+                    <td id="fin-sector" style="border:1px solid #e2e8f0;padding:4px 6px;background:#ffffff;font-size:12px;width:120px;">-</td>
+
+                    <td style="padding:4px 6px;font-weight:700;border:1px solid #cbd5e1;background:#e8eef6;color:#334155;font-size:12px;width:21px;">시총</td>
+                    <td id="fin-cap" style="border:1px solid #e2e8f0;padding:4px 6px;padding-right:0px;padding-left:0px;text-align:center;font-size:12px;width:75px;background:#ffffff;">-</td>
+
+                    <td style="padding:4px 6px;font-weight:700;border:1px solid #cbd5e1;background:#e8eef6;color:#334155;font-size:12px;width:21px;">배당</td>
+                    <td id="fin-div" style="border:1px solid #e2e8f0;padding:4px 6px;text-align:right;font-size:12px;background:#ffffff;">-</td>
+                </tr>
+
+                <tr>
+                    <td style="padding:4px 6px;font-weight:700;border:1px solid #cbd5e1;background:#e8eef6;font-size:12px;color:#334155;">부채</td>
+                    <td id="fin-debt" style="border:1px solid #e2e8f0;padding:4px 6px;padding-right:0px;padding-left:0px;text-align:center;font-size:12px;background:#ffffff;">-</td>
+
+                    <td style="padding:4px 6px;font-weight:700;border:1px solid #cbd5e1;background:#e8eef6;font-size:12px;color:#334155;">EPS</td>
+                    <td id="fin-eps" style="border:1px solid #e2e8f0;padding:4px 6px;text-align:right;font-size:12px;background:#ffffff;">-</td>
+
+                    <td style="padding:4px 6px;font-weight:700;border:1px solid #cbd5e1;background:#e8eef6;font-size:12px;color:#334155;">PER</td>
+                    <td id="fin-per" style="border:1px solid #e2e8f0;padding:4px 6px;text-align:right;font-size:12px;background:#ffffff;">-</td>
+                </tr>
+            </table>
+        </div>
+    </div>
+
+    <div class="center-panel">
+        <div id="chart-wrapper" style="position:relative;">
+            <div id="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+
+            <div id="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                <div id="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                <div id="rsi-hud"></div>
+            </div>
+
+            <div id="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                <div id="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+            </div>
+
+            <div style="position:relative; width:700px;">
+                <div id="flow-legend" style="position:absolute; top:8px; left:8px; z-index:10; font-size:11px; background:rgba(255,255,255,0.8); padding:2px 3px; border-radius:3px; pointer-events:none;">
+                    <span style="color:rgb(214,0,0);font-weight:bold;">외국인</span>
+                    <span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold;">기관</span>
+                    <span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold;">개인</span>
+                </div>
+                <div id="flow-container" style="width:700px; height:120px; overflow:hidden;"></div>
+            </div>
+
+            <div id="chart-title" style="position:absolute; top:20px; left:35%; transform:translate(-50%,-50%); font-size:38px; font-weight:800; color:rgba(100,149,237,0.5); pointer-events:none; z-index:3; white-space:nowrap;"></div>
+
+            <div style="margin-top:10px; display:flex; gap:10px; align-items:center;">
+                <label><input type="checkbox" id="toggleMA" checked> 이평선</label>
+                <label><input type="checkbox" id="toggleEMA26"> 26일선</label>
+                <label><input type="checkbox" id="toggleBollinger"> 볼린저밴드</label>
+                <label><input type="checkbox" id="toggleIlmok"> 일목균형표</label>
+                <label><input type="checkbox" id="toggleRSI"> RSI</label>
+                <label><input type="checkbox" id="toggleMACD" checked> MACD</label>
+                <label><input type="checkbox" id="toggleFlow" checked> 외국인</label>
+            </div>
+
+            <div id="ilbong-table-wrapper" style="width:564px; margin-top:24px; max-height:225px; font-family:'Pretendard'; font-variant-numeric: tabular-nums; overflow-y:auto; overflow-x:hidden; scrollbar-gutter:stable; box-sizing:border-box; border:1px solid #ccc; border-radius:4px; background:#fff;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>일자</th>
+                            <th>현재가</th>
+                            <th>RSI</th>
+                            <th>외국인</th>
+                            <th>기관</th>
+                            <th>개인</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ilbong-table-body"></tbody>
+                </table>
+            </div>
+
+            <div id="ma-legend" style="position:absolute; top:0px; left:7px; z-index:4; background:rgba(255,255,255,0.85); padding:3px 8px; border-radius:4px; font-size:12px; pointer-events:none;">
+                <span style="color:#FF9800">5</span>
+                <span style="color:#9C27B0; margin-left:3px;">20</span>
+                <span style="color:#2196F3; margin-left:3px;">60</span>
+                <span style="color:#F44336; margin-left:3px;">120</span>
+            </div>
+
+            <div id="ohlcv-hud"></div>
+        </div>
+    </div>
+
+    <div class="right-panel">
+        <div style="width:510px; margin-bottom:20px;">
+            <div style="font-weight:bold; margin-bottom:5px;">📊 매출/영업이익 (분기)</div>
+            <table id="quarter-table" border="1" style="width:510px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                <thead><tr id="quarter-head" style="background:#f4f4f4;"></tr></thead>
+                <tbody id="quarter-body"></tbody>
+            </table>
+            <div style="height:180px;"><canvas id="quarterChart"></canvas></div>
+        </div>
+
+        <div style="width:510px; margin-bottom:20px;">
+            <div style="font-weight:bold; margin-bottom:5px;">📊 매출/영업이익 (연도)</div>
+            <table id="year-table" border="1" style="width:510px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                <thead><tr id="year-head" style="background:#f4f4f4;"></tr></thead>
+                <tbody id="year-body"></tbody>
+            </table>
+            <div style="height:180px;"><canvas id="yearChart"></canvas></div>
+        </div>
+
+        <div style="width:510px; margin-bottom:20px;">
+            <div style="font-weight:bold; margin-bottom:5px;">📊 자산/부채 (분기)</div>
+            <table id="quarter_balance_table" border="1" style="width:510px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                <thead><tr id="quarter_balance_head" style="background:#f4f4f4;"></tr></thead>
+                <tbody id="quarter_balance_body"></tbody>
+            </table>
+            <div style="height:180px;"><canvas id="quarter_balance_chart"></canvas></div>
+        </div>
+
+        <div style="width:510px;">
+            <div style="font-weight:bold; margin-bottom:5px;">📊 현금흐름 (분기)</div>
+            <table id="quarter_cash_table" border="1" style="width:510px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                <thead><tr id="quarter_cash_head" style="background:#f4f4f4;"></tr></thead>
+                <tbody id="quarter_cash_body"></tbody>
+            </table>
+            <div style="height:171px;"><canvas id="quarter_cf_chart"></canvas></div>
+        </div>
+    </div>
+</div>
+
+<script id="kospi-data" type="application/json">{{ kospi | tojson }}</script>
+
+<script>
+const CHECKBOX_IDS = [
+    'toggleMA',
+    'toggleEMA26',
+    'toggleBollinger',
+    'toggleIlmok',
+    'toggleRSI',
+    'toggleMACD',
+    'toggleFlow',
+];
+
+let selectedIndex = -1;
+let kospiData = [];
+let currentCode = null;
+let currentName = null;
+let cachedIlbongData = null;
+
+let myChart = null;
+let maSeriesList = [];
+let ema26Series = null;
+let bollUpperSeries = null;
+let bollMiddleSeries = null;
+let bollLowerSeries = null;
+let ilmokASeries = null;
+let ilmokBSeries = null;
+let rsiChart = null;
+let macdChart = null;
+let flowChart = null;
+
+function parseNum(v) {
+    if (v === null || v === undefined || v === '') return 0;
+    const n = Number(String(v).replace(/,/g, '').trim());
+    return Number.isNaN(n) ? 0 : n;
+}
+
+function formatCapEok(val) {
+    if (val === null || val === undefined || val === '') return '0억';
+    const cleaned = String(val).replace(/억/g, '').replace(/,/g, '').trim();
+    const num = Number(cleaned);
+    if (Number.isNaN(num)) return `${val}억`;
+    return `${Math.round(num).toLocaleString('ko-KR')}억`;
+}
+
+function formatGroupCaps() {
+    document.querySelectorAll('.col-cap-style').forEach(el => {
+        el.innerText = formatCapEok(el.textContent);
+    });
+}
+
+function getFlowVal(d, keys) {
+    if (!d) return 0;
+    for (const k of keys) {
+        if (Object.prototype.hasOwnProperty.call(d, k) && d[k] !== undefined && d[k] !== null && d[k] !== '') {
+            return parseNum(d[k]);
+        }
+    }
+    return 0;
+}
+
+function applyCheckboxStates(state) {
+    if (!state || typeof state !== 'object') return;
+    CHECKBOX_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el && typeof state[id] === 'boolean') {
+            el.checked = state[id];
+        }
+    });
+}
+
+async function loadCheckboxFromDB() {
+    try {
+        const res = await fetch('/api/checkbox/');
+        if (!res.ok) return;
+        const data = await res.json();
+        applyCheckboxStates(data.checkboxes || data);
+    } catch (err) {
+        console.error('체크박스 설정 불러오기 오류:', err);
+    }
+}
+
+async function saveCheckboxToDB(checkboxId, checked) {
+    try {
+        await fetch('/api/checkbox/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ checkbox_id: checkboxId, checked: Boolean(checked) }),
+        });
+    } catch (err) {
+        console.error('체크박스 설정 저장 오류:', err);
+    }
+}
+
+function selectFromRow(tr) {
+    if (!tr) return;
+    selectAndCentral(tr.dataset.code || '', tr.dataset.name || '');
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+    formatGroupCaps();
+
+    const searchInput = document.getElementById('search-input');
+    const kospiLayer = document.getElementById('kospi-layer');
+    const clearBtn = document.getElementById('clear-btn');
+    const kospiDataElement = document.getElementById('kospi-data');
+    kospiData = kospiDataElement ? JSON.parse(kospiDataElement.textContent) : [];
+
+    const showLayer = (data) => {
+        if (data.length > 0) {
+            kospiLayer.innerHTML = '';
+            data.forEach(stock => {
+                const row = document.createElement('div');
+                row.style.cssText = 'cursor:pointer; padding:8px 10px; border-bottom:1px solid #eee; display:flex; justify-content:space-between; align-items:center;';
+                row.addEventListener('mouseover', () => { row.style.backgroundColor = '#f0f7ff'; });
+                row.addEventListener('mouseout', () => { row.style.backgroundColor = 'transparent'; });
+                row.addEventListener('click', () => selectAndCentral(stock.code, stock.name));
+
+                const nameSpan = document.createElement('span');
+                nameSpan.style.fontWeight = '500';
+                nameSpan.textContent = stock.name;
+
+                const capSpan = document.createElement('span');
+                capSpan.style.cssText = 'color:#888; font-size:11px;';
+                capSpan.textContent = formatCapEok(stock.cap);
+
+                row.appendChild(nameSpan);
+                row.appendChild(capSpan);
+                kospiLayer.appendChild(row);
+            });
+            kospiLayer.style.display = 'block';
+        } else {
+            kospiLayer.style.display = 'none';
+        }
+    };
+
+    const updateSearch = () => {
+        selectedIndex = -1;
+        const keyword = searchInput.value.replace(/\s+/g, '').toLowerCase();
+        if (clearBtn) clearBtn.style.display = keyword.length > 0 ? 'block' : 'none';
+        if (keyword === "") {
+            showLayer(kospiData);
+        } else {
+            const filtered = kospiData.filter(stock => stock.name.replace(/\s+/g, '').toLowerCase().includes(keyword));
+            showLayer(filtered);
+        }
+    };
+
+    searchInput.addEventListener('input', updateSearch);
+    searchInput.addEventListener('mouseenter', updateSearch);
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', () => {
+            searchInput.value = '';
+            clearBtn.style.display = 'none';
+            searchInput.focus();
+            kospiLayer.style.display = 'none';
+            selectedIndex = -1;
+        });
+    }
+
+    searchInput.addEventListener('keydown', (e) => {
+        const layer = document.getElementById('kospi-layer');
+        const items = layer.querySelectorAll('div');
+        const isLayerVisible = (layer.style.display === 'block');
+
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (isLayerVisible) {
+                e.preventDefault();
+                if (e.key === 'ArrowDown' && selectedIndex < items.length - 1) selectedIndex++;
+                if (e.key === 'ArrowUp' && selectedIndex > 0) selectedIndex--;
+                updateSelection(items);
+            }
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (isLayerVisible && selectedIndex >= 0 && items[selectedIndex]) {
+                items[selectedIndex].click();
+            } else {
+                searchFromLeft();
+            }
+        }
+    });
+
+    searchInput.addEventListener('mouseleave', () => {
+        setTimeout(() => { if (!kospiLayer.matches(':hover')) kospiLayer.style.display = 'none'; }, 100);
+    });
+    kospiLayer.addEventListener('mouseenter', () => { kospiLayer.style.display = 'block'; });
+    kospiLayer.addEventListener('mouseleave', () => { kospiLayer.style.display = 'none'; });
+
+    updateArrows();
+    await loadCheckboxFromDB();
+    selectAndCentral('{{ init_code }}', '{{ init_name }}');
+});
+
+function searchFromLeft() {
+    const searchInput = document.getElementById('search-input');
+    const name = searchInput.value.trim();
+    const stock = kospiData.find(s => s.name === name);
+    if (stock) {
+        selectAndCentral(stock.code, stock.name);
+    } else {
+        alert("종목을 찾을 수 없습니다.");
+    }
+}
+
+function updateSelection(items) {
+    items.forEach((item, idx) => {
+        if (idx === selectedIndex) {
+            item.style.backgroundColor = '#f0f7ff';
+            item.scrollIntoView({ block: 'nearest' });
+        } else {
+            item.style.backgroundColor = 'transparent';
+        }
+    });
+}
+
+function sortTable(th, colIdx) {
+    const table = th.closest('table');
+    const tbody = table.querySelector('tbody');
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    const isAscending = (th.getAttribute('data-sort') === 'asc');
+
+    rows.sort((a, b) => {
+        let valA = a.children[colIdx].innerText.replace(/,/g, '');
+        let valB = b.children[colIdx].innerText.replace(/,/g, '');
+        let comparison = valA.localeCompare(valB, undefined, { numeric: true });
+        return isAscending ? comparison : -comparison;
+    });
+
+    rows.forEach((row, index) => {
+        tbody.appendChild(row);
+        row.querySelector('.col-no').innerText = index + 1;
+    });
+
+    const headers = th.parentElement.children;
+    for (let header of headers) {
+        header.innerText = header.innerText.replace(/[▲▼]/g, '');
+    }
+    th.innerText += isAscending ? " ▲" : " ▼";
+    th.setAttribute('data-sort', isAscending ? 'desc' : 'asc');
+}
+
+function openGroup(evt, groupId) {
+    document.querySelectorAll('.stock-list').forEach(el => el.style.display = 'none');
+    document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+
+    const groupElement = document.getElementById('group-' + groupId);
+    const tableBody = groupElement.querySelector('tbody');
+    const rowCount = tableBody.querySelectorAll('tr').length;
+    let messageDiv = groupElement.querySelector('.no-stock-msg');
+
+    if (rowCount === 0) {
+        if (!messageDiv) {
+            messageDiv = document.createElement('div');
+            messageDiv.className = 'no-stock-msg';
+            messageDiv.style.textAlign = 'center';
+            messageDiv.style.padding = '30px';
+            messageDiv.style.color = '#777777';
+            messageDiv.style.fontSize = '15px';
+            messageDiv.innerText = '📂 등록된 종목이 없습니다.';
+            groupElement.appendChild(messageDiv);
+        }
+        groupElement.querySelector('table').style.display = 'none';
+        messageDiv.style.display = 'block';
+    } else {
+        groupElement.querySelector('table').style.display = 'table';
+        if (messageDiv) messageDiv.style.display = 'none';
+    }
+
+    groupElement.style.display = 'block';
+    evt.currentTarget.classList.add('active');
+}
+
+function scrollTabs(direction) {
+    document.getElementById('tab-container').scrollBy({ left: direction, behavior: 'smooth' });
+}
+
+function updateArrows() {
+    const container = document.getElementById('tab-container');
+    if (!container) return;
+    document.getElementById('btn-left').style.opacity = container.scrollLeft <= 0 ? "0" : "1";
+    document.getElementById('btn-right').style.opacity = container.scrollLeft + container.clientWidth >= container.scrollWidth ? "0" : "1";
+}
+
+window.addEventListener('resize', updateArrows);
+
+function formatDateStr(val) {
+    if (!val) return '';
+    const digits = String(val).replace(/\D/g, '').slice(0, 8);
+    if (digits.length === 8) {
+        return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+    }
+    return String(val).slice(0, 10);
+}
+
+function updateRsiLabel(rsiLabel, rsiPoints) {
+    if (!rsiLabel) return;
+    const lastRsi = rsiPoints && rsiPoints.length ? rsiPoints[rsiPoints.length - 1].value : null;
+    if (lastRsi == null || Number.isNaN(Number(lastRsi))) {
+        rsiLabel.innerHTML = 'RSI <span style="font-size:13px;font-weight:400;color:#64748b;margin-left:3px;">-</span>';
+        return;
+    }
+    const num = Number(lastRsi);
+    const color = num >= 70 ? '#d9534f' : (num <= 30 ? '#337ab7' : '#475569');
+    rsiLabel.innerHTML = `RSI <span style="font-size:13px;font-weight:400;color:${color};margin-left:3px;">${num.toFixed(1)}</span>`;
+}
+
+function renderIlbongTable(data) {
+    const tbody = document.getElementById('ilbong-table-body');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    const reversed = [...data].reverse();
+    reversed.forEach((d, rIdx) => {
+        const origIdx = data.length - 1 - rIdx;
+        const digits = String(d.date || '').replace(/\D/g, '');
+        const dateStr = digits.length >= 8
+            ? `${digits.slice(0, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}`
+            : String(d.date || '');
+
+        const closeNum = parseNum(d.close);
+        const prevClose = origIdx > 0 ? parseNum(data[origIdx - 1].close) : null;
+
+        let arrow = '<span class="price-arrow empty">▲</span>';
+        let priceColor = '#0f172a';
+        if (prevClose !== null) {
+            if (closeNum > prevClose) {
+                arrow = '<span class="price-arrow" style="color:#d9534f;">▲</span>';
+                priceColor = '#d9534f';
+            } else if (closeNum < prevClose) {
+                arrow = '<span class="price-arrow" style="color:#337ab7;">▼</span>';
+                priceColor = '#337ab7';
+            }
+        }
+
+        const rsiVal = (d.rsi14 !== null && d.rsi14 !== undefined && !Number.isNaN(Number(d.rsi14)))
+            ? Number(d.rsi14)
+            : null;
+        const rsiColor = rsiVal === null ? '#000' : (rsiVal >= 70 ? '#d9534f' : (rsiVal <= 30 ? '#337ab7' : '#000'));
+
+        const frg = getFlowVal(d, ['외국인', 'foreigner', 'frg']);
+        const ins = getFlowVal(d, ['기관', 'institution', 'ins']);
+        const ind = getFlowVal(d, ['개인', 'individual', 'ind']);
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${dateStr}</td>
+            <td style="color:${priceColor};">${closeNum.toLocaleString('ko-KR')}${arrow}</td>
+            <td style="color:${rsiColor};">${rsiVal !== null ? rsiVal.toFixed(2) : '-'}</td>
+            <td style="color:${frg >= 0 ? '#d9534f' : '#337ab7'};">${frg.toLocaleString('ko-KR')}</td>
+            <td style="color:${ins >= 0 ? '#d9534f' : '#337ab7'};">${ins.toLocaleString('ko-KR')}</td>
+            <td style="color:${ind >= 0 ? '#d9534f' : '#337ab7'};">${ind.toLocaleString('ko-KR')}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+function formatCompactAxis(price) {
+    const v = Math.round(price);
+    const abs = Math.abs(v);
+    if (abs >= 1000000) {
+        const m = v / 1000000;
+        return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+    }
+    if (abs >= 10000) {
+        const k = v / 1000;
+        return `${Number.isInteger(k) ? k : Math.round(k)}K`;
+    }
+    return v.toLocaleString('ko-KR');
+}
+
+function renderIlbongChart(data) {
+    renderIlbongTable(data);
+
+    const container = document.getElementById('chart-container');
+    const hud = document.getElementById('ohlcv-hud');
+    const maLegend = document.getElementById('ma-legend');
+    const rsiHud = document.getElementById('rsi-hud');
+    const rsiLabel = document.getElementById('rsi-label');
+    if (!container || typeof LightweightCharts === 'undefined') return;
+
+    const maVisible = document.getElementById('toggleMA')?.checked ?? true;
+    if (maLegend) maLegend.style.display = maVisible ? 'block' : 'none';
+    if (rsiLabel) {
+        rsiLabel.style.display = 'block';
+        updateRsiLabel(rsiLabel, []);
+    }
+    if (hud) {
+        hud.style.display = 'none';
+        hud.innerHTML = '';
+    }
+    if (rsiHud) {
+        rsiHud.style.display = 'none';
+        rsiHud.innerHTML = '';
+    }
+
+    if (myChart) { myChart.remove(); myChart = null; }
+    if (rsiChart) { rsiChart.remove(); rsiChart = null; }
+    if (macdChart) { macdChart.remove(); macdChart = null; }
+    if (flowChart) { flowChart.remove(); flowChart = null; }
+
+    const chartData = data.map(item => ({
+        time: formatDateStr(item.date),
+        open: parseNum(item.open),
+        high: parseNum(item.high),
+        low: parseNum(item.low),
+        close: parseNum(item.close),
+        volume: parseNum(item.volume),
+        ma5: item.ma5,
+        ma20: item.ma20,
+        ma60: item.ma60,
+        ma120: item.ma120,
+        ema26: item.ema26,
+        bol_u: item.bol_u,
+        bol_l: item.bol_l,
+        ilmok_a: item.ilmok_a,
+        ilmok_b: item.ilmok_b,
+        rsi: item.rsi14,
+        macd: item.macd,
+        macd9: item.macd9,
+        외국인: getFlowVal(item, ['외국인', 'foreigner', 'frg']),
+        기관: getFlowVal(item, ['기관', 'institution', 'ins']),
+        개인: getFlowVal(item, ['개인', 'individual', 'ind']),
+    })).filter(d => d.time);
+
+    if (!chartData.length) return;
+
+    const dataByTime = new Map(chartData.map(d => [d.time, d]));
+
+    const crosshairNoHorz = {
+        mode: LightweightCharts.CrosshairMode.Normal,
+        vertLine: {
+            visible: true,
+            labelVisible: false,
+            width: 1,
+            color: 'rgba(71, 85, 105, 0.75)',
+            style: LightweightCharts.LineStyle.Dotted,
+        },
+        horzLine: {
+            visible: false,
+            labelVisible: false,
+        },
+    };
+
+    myChart = LightweightCharts.createChart(container, {
+        width: 700,
+        height: 300,
+        layout: { attributionLogo: false },
+        rightPriceScale: { minimumWidth: 75, scaleMargins: { top: 0.01, bottom: 0.12 } },
+        timeScale: { rightOffset: 10, barSpacing: 6, fixLeftEdge: true, fixRightEdge: true },
+        crosshair: crosshairNoHorz,
+        localization: {
+            priceFormatter: price => Math.floor(price).toLocaleString('ko-KR'),
+        },
+    });
+
+    const volumeSeries = myChart.addSeries(LightweightCharts.HistogramSeries, {
+        priceFormat: { type: 'volume' },
+        priceScaleId: '',
+        priceLineVisible: false,
+        lastValueVisible: false,
+    });
+    volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+    volumeSeries.setData(chartData.map(d => ({
+        time: d.time,
+        value: d.volume,
+        color: d.close >= d.open ? 'rgba(214,0,0,0.35)' : 'rgba(0,87,216,0.35)',
+    })));
+
+    const ilmokVisible = document.getElementById('toggleIlmok')?.checked ?? false;
+    ilmokASeries = myChart.addSeries(LightweightCharts.AreaSeries, {
+        topColor: 'rgba(255, 82, 82, 0.0)',
+        bottomColor: 'rgba(255, 255, 255, 0.3)',
+        lineColor: '#2196F3',
+        lineWidth: 1,
+        lastValueVisible: false,
+        autoscaleInfoProvider: () => null,
+        crosshairMarkerVisible: false,
+        visible: ilmokVisible,
+    });
+    ilmokBSeries = myChart.addSeries(LightweightCharts.AreaSeries, {
+        topColor: 'rgba(82, 82, 255, 0.0)',
+        bottomColor: 'rgba(255, 255, 255, 0.3)',
+        lineColor: '#F44336',
+        lineWidth: 1,
+        lastValueVisible: false,
+        autoscaleInfoProvider: () => null,
+        crosshairMarkerVisible: false,
+        visible: ilmokVisible,
+    });
+    ilmokASeries.setData(chartData.filter(d => d.ilmok_a != null).map(d => ({ time: d.time, value: Number(d.ilmok_a) })));
+    ilmokBSeries.setData(chartData.filter(d => d.ilmok_b != null).map(d => ({ time: d.time, value: Number(d.ilmok_b) })));
+
+    const maSettings = [
+        { key: 'ma5', color: '#FF9800', width: 0.8 },
+        { key: 'ma20', color: '#9C27B0', width: 0.8 },
+        { key: 'ma60', color: '#2196F3', width: 0.8 },
+        { key: 'ma120', color: '#F44336', width: 0.8 },
+    ];
+
+    maSeriesList = maSettings.map(ma => myChart.addSeries(LightweightCharts.LineSeries, {
+        color: ma.color,
+        lineWidth: ma.width,
+        visible: maVisible,
+        priceFormat: { type: 'price', precision: 0, minMove: 1 },
+        title: '',
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
+    }));
+
+    const minPrice = Math.min(...chartData.map(d => d.low));
+    const maxPrice = Math.max(...chartData.map(d => d.high));
+    const buffer = (maxPrice - minPrice) * 0.5;
+    maSettings.forEach((ma, idx) => {
+        maSeriesList[idx].setData(
+            chartData
+                .map(d => ({ time: d.time, value: d[ma.key] }))
+                .filter(d => d.value != null && !Number.isNaN(Number(d.value)) && Number(d.value) >= minPrice - buffer && Number(d.value) <= maxPrice + buffer)
+                .map(d => ({ time: d.time, value: Number(d.value) }))
+        );
+    });
+
+    const candleSeries = myChart.addSeries(LightweightCharts.CandlestickSeries, {
+        upColor: '#d60000',
+        borderUpColor: '#d60000',
+        wickUpColor: '#d60000',
+        downColor: '#0057d8',
+        borderDownColor: '#0057d8',
+        wickDownColor: '#0057d8',
+        priceFormat: { type: 'price', precision: 0, minMove: 1 },
+        priceLineVisible: false,
+        lastValueVisible: false,
+    });
+    candleSeries.setData(chartData);
+
+    const hideHudAndRestoreLegend = () => {
+        if (hud) hud.style.display = 'none';
+        if (maLegend) {
+            const currentMaVisible = document.getElementById('toggleMA')?.checked ?? true;
+            maLegend.style.display = currentMaVisible ? 'block' : 'none';
+        }
+    };
+
+    myChart.subscribeCrosshairMove(param => {
+        if (!hud) return;
+        if (
+            !param ||
+            !param.time ||
+            !param.point ||
+            param.point.x < 0 ||
+            param.point.y < 0 ||
+            param.point.x > container.clientWidth ||
+            param.point.y > container.clientHeight
+        ) {
+            hideHudAndRestoreLegend();
+            return;
+        }
+
+        const timeKey = typeof param.time === 'string'
+            ? param.time
+            : `${param.time.year}-${String(param.time.month).padStart(2, '0')}-${String(param.time.day).padStart(2, '0')}`;
+        const shortDate = timeKey.length >= 10 ? timeKey.slice(5) : timeKey;
+        const seriesBar = param.seriesData?.get(candleSeries);
+        const raw = dataByTime.get(timeKey);
+        const open = seriesBar?.open ?? raw?.open;
+        const high = seriesBar?.high ?? raw?.high;
+        const low = seriesBar?.low ?? raw?.low;
+        const close = seriesBar?.close ?? raw?.close;
+        const volume = raw?.volume ?? 0;
+
+        if (open == null || high == null || low == null || close == null) {
+            hideHudAndRestoreLegend();
+            return;
+        }
+
+        const dirClass = close >= open ? 'hud-up' : 'hud-down';
+        hud.innerHTML =
+            `<div class="hud-meta">` +
+                `<span class="hud-date">${shortDate}</span>` +
+                `<span>거래량 ${Math.round(volume).toLocaleString('ko-KR')}</span>` +
+            `</div>` +
+            `<div class="hud-line">` +
+                `<span>시 <span class="${dirClass}">${Math.round(open).toLocaleString('ko-KR')}</span></span>` +
+                `<span>종 <span class="${dirClass}">${Math.round(close).toLocaleString('ko-KR')}</span></span>` +
+            `</div>` +
+            `<div class="hud-line">` +
+                `<span>고 <span class="hud-up">${Math.round(high).toLocaleString('ko-KR')}</span></span>` +
+                `<span>저 <span class="hud-down">${Math.round(low).toLocaleString('ko-KR')}</span></span>` +
+            `</div>`;
+        if (maLegend) maLegend.style.display = 'none';
+        hud.style.display = 'block';
+    });
+
+    const emaVisible = document.getElementById('toggleEMA26')?.checked ?? false;
+    ema26Series = myChart.addSeries(LightweightCharts.LineSeries, {
+        color: '#000000',
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
+        visible: emaVisible,
+    });
+    ema26Series.setData(chartData.filter(d => d.ema26 != null).map(d => ({ time: d.time, value: Number(d.ema26) })));
+
+    const bollVisible = document.getElementById('toggleBollinger')?.checked ?? false;
+    [bollUpperSeries, bollMiddleSeries, bollLowerSeries] = [0, 1, 2].map(() => myChart.addSeries(LightweightCharts.LineSeries, {
+        color: '#777777',
+        lineWidth: 2,
+        lineStyle: 1,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        autoscaleInfoProvider: () => null,
+        crosshairMarkerVisible: false,
+        visible: bollVisible,
+    }));
+    bollUpperSeries.setData(chartData.filter(d => d.bol_u != null).map(d => ({ time: d.time, value: Number(d.bol_u) })));
+    bollMiddleSeries.setData(chartData.filter(d => d.ma20 != null).map(d => ({ time: d.time, value: Number(d.ma20) })));
+    bollLowerSeries.setData(chartData.filter(d => d.bol_l != null).map(d => ({ time: d.time, value: Number(d.bol_l) })));
+
+    const rsiPoints = chartData
+        .filter(d => d.rsi != null && !Number.isNaN(Number(d.rsi)))
+        .map(d => ({ time: d.time, value: Number(d.rsi) }));
+    updateRsiLabel(rsiLabel, rsiPoints);
+
+    const rsiVisible = document.getElementById('toggleRSI')?.checked ?? false;
+    const rsiContainer = document.getElementById('rsi-container');
+    rsiContainer.style.height = rsiVisible ? '80px' : '0px';
+    rsiContainer.style.display = rsiVisible ? 'block' : 'none';
+    if (rsiVisible) {
+        rsiChart = LightweightCharts.createChart(rsiContainer, {
+            width: 700,
+            height: 80,
+            layout: {
+                attributionLogo: false,
+                textColor: 'rgba(0, 0, 0, 0)',
+            },
+            rightPriceScale: {
+                minimumWidth: 75,
+                scaleMargins: { top: 0.05, bottom: 0.05 },
+                ticksVisible: false,
+            },
+            crosshair: crosshairNoHorz,
+            localization: {
+                priceFormatter: price => String(Math.round(price)),
+            },
+            grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+            timeScale: { visible: false, fixLeftEdge: true, fixRightEdge: true },
+        });
+
+        const firstTime = rsiPoints[0]?.time;
+        const lastTime = rsiPoints[rsiPoints.length - 1]?.time;
+
+        if (firstTime && lastTime) {
+            const rangeAnchor = rsiChart.addSeries(LightweightCharts.LineSeries, {
+                color: 'rgba(0, 0, 0, 0)',
+                lineWidth: 1,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+            });
+            rangeAnchor.setData([
+                { time: firstTime, value: 0 },
+                { time: lastTime, value: 100 },
+            ]);
+
+            const over70 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                lineColor: 'transparent',
+                topColor: 'rgba(255,0,0,0.25)',
+                bottomColor: 'rgba(255,0,0,0.25)',
+                baseValue: { type: 'price', price: 70 },
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+            });
+            over70.setData(rsiPoints.map(d => ({ time: d.time, value: d.value >= 70 ? d.value : 0 })));
+
+            const white70 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                lineColor: 'transparent',
+                topColor: 'rgba(255,255,255,1)',
+                bottomColor: 'rgba(255,255,255,1)',
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+            });
+            white70.setData(rsiPoints.map(d => ({ time: d.time, value: 70 })));
+
+            const under30 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                lineColor: 'transparent',
+                topColor: 'rgba(0,0,255,0.25)',
+                bottomColor: 'rgba(0,0,255,0.25)',
+                baseValue: { type: 'price', price: 30 },
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+            });
+            under30.setData(rsiPoints.map(d => ({ time: d.time, value: d.value <= 30 ? d.value : 30 })));
+
+            const white30 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                lineColor: 'transparent',
+                topColor: 'rgba(255,255,255,1)',
+                bottomColor: 'rgba(255,255,255,1)',
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+            });
+            white30.setData(rsiPoints.map(d => ({ time: d.time, value: d.value <= 30 ? d.value : 30 })));
+        }
+
+        const rsiLine = rsiChart.addSeries(LightweightCharts.LineSeries, {
+            color: '#64748B',
+            lineWidth: 1.2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+            autoscaleInfoProvider: () => ({
+                priceRange: { minValue: 0, maxValue: 100 },
+                margins: { above: 0, below: 0 },
+            }),
+        });
+        rsiLine.setData(rsiPoints);
+
+        [
+            { price: 70, color: 'rgba(217, 83, 79, 0.85)' },
+            { price: 30, color: 'rgba(51, 122, 183, 0.85)' },
+        ].forEach(level => {
+            rsiLine.createPriceLine({
+                price: level.price,
+                color: level.color,
+                lineWidth: 1,
+                lineVisible: false,
+                axisLabelVisible: true,
+                title: '',
+            });
+        });
+
+        if (firstTime && lastTime) {
+            [
+                { price: 70, color: 'rgba(211, 47, 47, 0.75)' },
+                { price: 50, color: 'rgba(148, 163, 184, 0.55)' },
+                { price: 30, color: 'rgba(25, 118, 210, 0.75)' },
+            ].forEach(ref => {
+                const refLine = rsiChart.addSeries(LightweightCharts.LineSeries, {
+                    color: ref.color,
+                    lineWidth: 1,
+                    lineStyle: LightweightCharts.LineStyle.Dotted,
+                    priceLineVisible: false,
+                    lastValueVisible: false,
+                    crosshairMarkerVisible: false,
+                });
+                refLine.setData([
+                    { time: firstTime, value: ref.price },
+                    { time: lastTime, value: ref.price },
+                ]);
+            });
+        }
+
+        const hideRsiHudAndRestoreLabel = () => {
+            if (rsiHud) rsiHud.style.display = 'none';
+            if (rsiLabel) rsiLabel.style.display = 'block';
+        };
+
+        const rsiByTime = new Map(rsiPoints.map(p => [p.time, p.value]));
+        rsiChart.subscribeCrosshairMove(param => {
+            if (!rsiHud) return;
+            if (
+                !param ||
+                !param.time ||
+                !param.point ||
+                param.point.x < 0 ||
+                param.point.y < 0 ||
+                param.point.x > rsiContainer.clientWidth ||
+                param.point.y > rsiContainer.clientHeight
+            ) {
+                hideRsiHudAndRestoreLabel();
+                return;
+            }
+
+            const timeKey = typeof param.time === 'string'
+                ? param.time
+                : `${param.time.year}-${String(param.time.month).padStart(2, '0')}-${String(param.time.day).padStart(2, '0')}`;
+            const shortDate = timeKey.length >= 10 ? timeKey.slice(5) : timeKey;
+            const seriesVal = param.seriesData?.get(rsiLine)?.value;
+            const rsiVal = seriesVal ?? rsiByTime.get(timeKey);
+
+            if (rsiVal == null || Number.isNaN(Number(rsiVal))) {
+                hideRsiHudAndRestoreLabel();
+                return;
+            }
+
+            const num = Number(rsiVal);
+            const color = num >= 70 ? '#d9534f' : (num <= 30 ? '#337ab7' : '#0f172a');
+            rsiHud.innerHTML =
+                `<span style="font-weight:700; color:#475569; margin-right:5px;">${shortDate}</span>` +
+                `<span style="font-weight:700; color:${color};">${num.toFixed(2)}</span>`;
+            if (rsiLabel) rsiLabel.style.display = 'none';
+            rsiHud.style.display = 'block';
+        });
+    }
+
+    const macdVisible = document.getElementById('toggleMACD')?.checked ?? true;
+    const macdContainer = document.getElementById('macd-container');
+    macdContainer.style.height = macdVisible ? '80px' : '0px';
+    macdContainer.style.display = macdVisible ? 'block' : 'none';
+    if (macdVisible) {
+        macdChart = LightweightCharts.createChart(macdContainer, {
+            width: 700,
+            height: 80,
+            layout: { attributionLogo: false },
+            rightPriceScale: { minimumWidth: 75, scaleMargins: { top: 0.05, bottom: 0.05 } },
+            crosshair: crosshairNoHorz,
+            localization: {
+                priceFormatter: formatCompactAxis,
+            },
+            grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+            timeScale: { visible: false, fixLeftEdge: true, fixRightEdge: true },
+        });
+        const hist = macdChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+        hist.setData(chartData.filter(d => d.macd != null && d.macd9 != null).map(d => {
+            const diff = Number(d.macd) - Number(d.macd9);
+            return { time: d.time, value: diff, color: diff >= 0 ? 'rgba(214,0,0,0.5)' : 'rgba(0,87,216,0.5)' };
+        }));
+        const m9 = macdChart.addSeries(LightweightCharts.LineSeries, {
+            color: '#FF9800',
+            lineWidth: 1.2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+        });
+        m9.setData(chartData.filter(d => d.macd9 != null).map(d => ({ time: d.time, value: Number(d.macd9) })));
+        const m12 = macdChart.addSeries(LightweightCharts.LineSeries, {
+            color: '#1976D2',
+            lineWidth: 1.2,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+        });
+        m12.setData(chartData.filter(d => d.macd != null).map(d => ({ time: d.time, value: Number(d.macd) })));
+    }
+
+    const flowVisible = document.getElementById('toggleFlow')?.checked ?? true;
+    const flowContainer = document.getElementById('flow-container');
+    flowContainer.style.height = flowVisible ? '120px' : '0px';
+    document.getElementById('flow-legend').style.display = flowVisible ? 'block' : 'none';
+    if (flowVisible) {
+        flowChart = LightweightCharts.createChart(flowContainer, {
+            width: 700,
+            height: 120,
+            layout: { attributionLogo: false },
+            rightPriceScale: { visible: true, minimumWidth: 75, scaleMargins: { top: 0.05, bottom: 0.05 } },
+            crosshair: crosshairNoHorz,
+            localization: {
+                priceFormatter: formatCompactAxis,
+            },
+            grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+            timeScale: { visible: false, fixLeftEdge: true, fixRightEdge: true },
+        });
+        const pSer = flowChart.addSeries(LightweightCharts.HistogramSeries, { color: 'rgb(100,180,255)', lastValueVisible: false, priceLineVisible: false });
+        const iSer = flowChart.addSeries(LightweightCharts.HistogramSeries, { color: 'rgb(255,215,100)', lastValueVisible: false, priceLineVisible: false });
+        const fSer = flowChart.addSeries(LightweightCharts.HistogramSeries, { color: 'rgb(255,100,100)', lastValueVisible: false, priceLineVisible: false });
+        pSer.setData(chartData.map(d => ({ time: d.time, value: d['개인'] })));
+        iSer.setData(chartData.map(d => ({ time: d.time, value: d['기관'] })));
+        fSer.setData(chartData.map(d => ({ time: d.time, value: d['외국인'] })));
+
+        const zeroLine = flowChart.addSeries(LightweightCharts.LineSeries, {
+            color: 'rgba(71, 85, 105, 0.75)',
+            lineWidth: 1,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            crosshairMarkerVisible: false,
+        });
+        zeroLine.setData(chartData.map(d => ({ time: d.time, value: 0 })));
+    }
+
+    const maxIdx = chartData.length - 1;
+    const allCharts = [myChart, rsiChart, macdChart, flowChart].filter(Boolean);
+    let isSyncingRange = false;
+
+    function clampRange(range) {
+        const width = Math.max(10, range.to - range.from);
+        let to = Math.min(maxIdx, range.to);
+        let from = to - width;
+        if (from < 0) {
+            from = 0;
+            to = Math.min(maxIdx, from + width);
+        }
+        return { from, to };
+    }
+
+    allCharts.forEach(sourceChart => {
+        sourceChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+            if (!range || isSyncingRange) return;
+            const clamped = clampRange(range);
+            const outOfBounds =
+                Math.abs(clamped.from - range.from) > 0.01 ||
+                Math.abs(clamped.to - range.to) > 0.01;
+
+            isSyncingRange = true;
+            if (outOfBounds) {
+                sourceChart.timeScale().setVisibleLogicalRange(clamped);
+            }
+            allCharts.forEach(targetChart => {
+                if (targetChart !== sourceChart) {
+                    targetChart.timeScale().setVisibleLogicalRange(clamped);
+                }
+            });
+            isSyncingRange = false;
+        });
+    });
+
+    if (chartData.length > 100) {
+        myChart.timeScale().setVisibleLogicalRange({ from: chartData.length - 100, to: chartData.length - 1 });
+    } else {
+        myChart.timeScale().fitContent();
+    }
+}
+
+function fmtPeriod(p) {
+    const clean = String(p || '').replace(' (IFRS별도)', '').trim();
+    if (!clean.includes('/')) return clean;
+    const parts = clean.split('/');
+    return (parts[0] ? parts[0].slice(2) : '') + '/' + (parts[1] || '');
+}
+
+function renderQuarterTable(headId, bodyId, qData, fields, markEstByTail = true) {
+    const head = document.getElementById(headId);
+    const body = document.getElementById(bodyId);
+    if (!head || !body) return;
+
+    const table = head.closest('table');
+    if (table) {
+        table.style.tableLayout = 'fixed';
+        table.style.width = '510px';
+    }
+
+    const labelWidth = 36;
+    const dataWidth = qData.length ? ((510 - labelWidth) / qData.length).toFixed(2) + 'px' : 'auto';
+
+    head.innerHTML = `<th style="width:${labelWidth}px; height:20px; padding:0px; font-weight:normal; font-size:12px;">(억)</th>`;
+    qData.forEach((d, idx) => {
+        const isEst = markEstByTail
+            ? (idx >= qData.length - 3 || String(d['기간'] || '').includes('(E)'))
+            : String(d['기간'] || '').includes('(E)');
+        const th = document.createElement('th');
+        th.style.cssText = `width:${dataWidth};padding:0 1px;font-size:11px;letter-spacing:-0.3px;border:1px solid lightgray;background:${isEst ? '#eee' : '#f4f4f4'};color:${isEst ? '#777' : '#000'};`;
+        th.innerText = fmtPeriod(d['기간']);
+        head.appendChild(th);
+    });
+
+    body.innerHTML = '';
+    fields.forEach(field => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td style="width:${labelWidth}px;height:20px;padding:1px;text-align:center;background:#f9f9f9;border:1px solid lightgray;font-size:12px;">${field.label}</td>`;
+        qData.forEach((d, idx) => {
+            const isEst = markEstByTail
+                ? (idx >= qData.length - 3 || String(d['기간'] || '').includes('(E)'))
+                : String(d['기간'] || '').includes('(E)');
+            const val = parseNum(d[field.key]);
+            const formatted = val.toLocaleString('ko-KR');
+            const td = document.createElement('td');
+            td.title = formatted;
+            td.style.cssText = `width:${dataWidth};padding:1px 2px;text-align:right;border:1px solid lightgray;font-size:10.5px;letter-spacing:-0.4px;background:${isEst ? '#eee' : ''};color:${val < 0 ? 'red' : (isEst ? '#777' : '')};`;
+            td.innerText = formatted;
+            tr.appendChild(td);
+        });
+        body.appendChild(tr);
+    });
+}
+
+function renderBarChart(canvasId, qData, seriesDefs, skipZero = false) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    const ctx = canvas.getContext('2d');
+    const labels = qData.map(d => fmtPeriod(d['기간']));
+
+    if (window[canvasId + 'Obj']) {
+        window[canvasId + 'Obj'].destroy();
+    }
+
+    window[canvasId + 'Obj'] = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels,
+            datasets: seriesDefs.map(s => ({
+                label: s.label,
+                data: qData.map(d => {
+                    const raw = d[s.key];
+                    const val = parseNum(raw);
+                    if (skipZero && (raw === '' || raw === null || raw === undefined || val === 0)) {
+                        return null;
+                    }
+                    return val;
+                }),
+                backgroundColor: s.color,
+                borderColor: s.borderColor || s.color,
+                type: s.type || 'bar',
+                borderWidth: s.type === 'line' ? 2 : 0,
+                fill: false,
+                spanGaps: false,
+            })),
+        },
+        options: {
+            animation: false,
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { font: { size: 12 }, color: '#000' } } },
+            scales: {
+                x: { ticks: { font: { size: 12 }, color: '#000', autoSkip: false } },
+                y: { ticks: { font: { size: 9 } } },
+            },
+        },
+    });
+}
+
+function renderFinData(finList) {
+    const qData = (finList || []).filter(i => i['구분'] === '분기');
+    const yData = (finList || []).filter(i => i['구분'] === '연도');
+    const chartCanvases = ['quarterChart', 'yearChart', 'quarter_balance_chart', 'quarter_cf_chart'];
+
+    if (!qData.length) {
+        ['fin-sector', 'fin-cap', 'fin-eps', 'fin-per', 'fin-div', 'fin-debt'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerText = '-';
+        });
+        ['quarter-head', 'year-head', 'quarter_balance_head', 'quarter_cash_head'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '<th>재무 데이터 없음</th>';
+        });
+        ['quarter-body', 'year-body', 'quarter_balance_body', 'quarter_cash_body'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = '';
+        });
+        chartCanvases.forEach(cid => {
+            const c = document.getElementById(cid);
+            if (c && c.parentElement) c.parentElement.style.display = 'none';
+        });
+        return;
+    }
+
+    chartCanvases.forEach(cid => {
+        const c = document.getElementById(cid);
+        if (c && c.parentElement) c.parentElement.style.display = 'block';
+    });
+
+    const latestActual = [...qData].reverse().find(i => !String(i['기간'] || '').includes('(E)')) || qData[0];
+    const debtTrend = qData.slice(-6, -3).map(d => d['부채비율']).filter(v => v != null).map(v => `${Math.round(Number(v))}%`).join(' → ');
+
+    const rawCap = latestActual['시가총액'];
+    document.getElementById('fin-sector').innerText = latestActual['업종'] || '-';
+    document.getElementById('fin-cap').innerText =
+        rawCap !== undefined && rawCap !== null && rawCap !== '' ? formatCapEok(rawCap) : '-';
+    document.getElementById('fin-eps').innerText = parseNum(latestActual['EPS']).toLocaleString('ko-KR');
+    document.getElementById('fin-per').innerText = latestActual['PER'] ?? '-';
+    document.getElementById('fin-div').innerText = `${latestActual['배당'] ?? 0}%`;
+    document.getElementById('fin-debt').innerText = debtTrend || (latestActual['부채비율'] != null ? `${Math.round(Number(latestActual['부채비율']))}%` : '-');
+
+    renderQuarterTable('quarter-head', 'quarter-body', qData, [
+        { key: '매출', label: '매출' },
+        { key: '영업이익', label: '영익' },
+    ], true);
+    renderBarChart('quarterChart', qData, [
+        { label: '매출', key: '매출', color: '#475569' },
+        { label: '영업이익', key: '영업이익', color: '#ef4444' },
+    ]);
+
+    const yearCanvasWrap = document.getElementById('yearChart')?.parentElement;
+    if (!yData.length) {
+        const yHead = document.getElementById('year-head');
+        const yBody = document.getElementById('year-body');
+        if (yHead) yHead.innerHTML = '<th>연도 재무 데이터 없음</th>';
+        if (yBody) yBody.innerHTML = '';
+        if (yearCanvasWrap) yearCanvasWrap.style.display = 'none';
+    } else {
+        if (yearCanvasWrap) yearCanvasWrap.style.display = 'block';
+        renderQuarterTable('year-head', 'year-body', yData, [
+            { key: '매출', label: '매출' },
+            { key: '영업이익', label: '영익' },
+        ], false);
+        renderBarChart('yearChart', yData, [
+            { label: '매출', key: '매출', color: '#475569' },
+            { label: '영업이익', key: '영업이익', color: '#ef4444' },
+        ]);
+    }
+
+    renderQuarterTable('quarter_balance_head', 'quarter_balance_body', qData, [
+        { key: '자산', label: '자산' },
+        { key: '부채', label: '부채' },
+    ], true);
+    renderBarChart('quarter_balance_chart', qData, [
+        { label: '자산', key: '자산', color: '#1e40af' },
+        { label: '부채', key: '부채', color: '#fbbf24' },
+    ]);
+
+    renderQuarterTable('quarter_cash_head', 'quarter_cash_body', qData, [
+        { key: 'FCF', label: 'FCF' },
+        { key: '영업현금흐름', label: '영업' },
+        { key: '투자현금흐름', label: '투자' },
+        { key: '재무현금흐름', label: '재무' },
+    ], true);
+    renderBarChart('quarter_cf_chart', qData, [
+        { label: 'FCF', key: 'FCF', color: '#10b981', borderColor: '#10b981', type: 'line' },
+        { label: '영업', key: '영업현금흐름', color: '#3b82f6' },
+        { label: '투자', key: '투자현금흐름', color: '#ef4444' },
+        { label: '재무', key: '재무현금흐름', color: '#f59e0b' },
+    ], true);
+}
+
+document.addEventListener('change', async e => {
+    const el = e.target;
+    if (!el || !CHECKBOX_IDS.includes(el.id)) return;
+    await saveCheckboxToDB(el.id, el.checked);
+
+    if (el.id === 'toggleMA') {
+        maSeriesList.forEach(s => s.applyOptions({ visible: el.checked }));
+        const legend = document.getElementById('ma-legend');
+        if (legend) legend.style.display = el.checked ? 'block' : 'none';
+    } else if (el.id === 'toggleEMA26' && ema26Series) {
+        ema26Series.applyOptions({ visible: el.checked });
+    } else if (el.id === 'toggleBollinger') {
+        [bollUpperSeries, bollMiddleSeries, bollLowerSeries].forEach(s => s && s.applyOptions({ visible: el.checked }));
+    } else if (el.id === 'toggleIlmok') {
+        [ilmokASeries, ilmokBSeries].forEach(s => s && s.applyOptions({ visible: el.checked }));
+    } else if (cachedIlbongData && cachedIlbongData.length) {
+        renderIlbongChart(cachedIlbongData);
+    }
+});
+
+function selectAndCentral(code, name) {
+    currentCode = code;
+    currentName = name;
+    document.getElementById('chart-title').innerText = name;
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) searchInput.value = name;
+    const analysisTitle = document.getElementById('analysis-title');
+    if (analysisTitle) analysisTitle.innerText = name;
+
+    Promise.all([
+        fetch(`/ilbong?code=${code}`).then(res => res.json()),
+        fetch(`/fin?code=${code}`).then(res => res.json()).catch(() => ({ data: [] })),
+    ])
+        .then(([ilbongRes, finRes]) => {
+            const list_ilbong = ilbongRes.list_ilbong || [];
+            cachedIlbongData = list_ilbong;
+            if (!list_ilbong.length) {
+                document.getElementById('chart-wrapper').style.display = 'none';
+                document.getElementById('ilbong-table-wrapper').style.display = 'none';
+            } else {
+                document.getElementById('chart-wrapper').style.display = 'block';
+                document.getElementById('ilbong-table-wrapper').style.display = 'block';
+                renderIlbongChart(list_ilbong);
+            }
+
+            renderFinData(finRes.data || []);
+        })
+        .catch(err => console.error('데이터 로드 오류:', err));
+
+    document.getElementById('kospi-layer').style.display = 'none';
+}
+</script>
+</body>
+</html>

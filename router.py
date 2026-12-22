@@ -1,0 +1,1110 @@
+
+from fastapi import APIRouter, HTTPException, Request, Body, Query
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.templating import Jinja2Templates
+from sqlalchemy import text
+import math
+import json
+import time
+import db
+import gwansim
+import hoga
+import ilbong
+import naver_fin
+import start_kospi
+import theme
+import macro as macro_module
+
+
+
+
+
+router = APIRouter()
+templates = Jinja2Templates(directory="templates")
+
+
+async def _read_payload(request: Request) -> dict:
+    content_type = request.headers.get("content-type", "")
+    if "application/json" in content_type:
+        return await request.json()
+    form = await request.form()
+    return dict(form)
+
+
+def _clean_records(records: list[dict]) -> list[dict]:
+    cleaned_list = []
+    for row in records:
+        cleaned_row = {}
+        for k, v in row.items():
+            if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                cleaned_row[k] = None
+            else:
+                cleaned_row[k] = v
+        cleaned_list.append(cleaned_row)
+    return cleaned_list
+
+
+# ============================================================
+# HTML 페이지 라우트
+# ============================================================
+@router.get("/", response_class=HTMLResponse)
+@router.get("/index", response_class=HTMLResponse)
+def page_index(request: Request, code: str = "005930", name: str = "삼성전자"):
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html",
+        context={
+            "groups": gwansim.get_gwansim_groups_data(),
+            "kospi": gwansim.get_kospi_stocks(),
+            "init_code": code,
+            "init_name": name,
+        },
+    )
+
+
+@router.get("/gwansim", response_class=HTMLResponse)
+def page_gwansim(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="gwansim.html",
+        context={
+            "groups": gwansim.get_gwansim_groups_data(),
+            "list_kospi": gwansim.get_kospi_stocks(),
+        },
+    )
+
+
+# ============================================================
+# 1. 관심종목 API (/gwansim/...)
+# ============================================================
+@router.get("/gwansim/groups")
+def api_get_groups(with_stocks: bool = True):
+    if with_stocks:
+        return {"groups": gwansim.get_gwansim_groups_data()}
+    return {"groups": gwansim.get_gwansim_groups()}
+
+
+@router.get("/gwansim/groups/{group_id}/stocks")
+def api_get_group_stocks(group_id: int):
+    return {"group_id": group_id, "stocks": gwansim.get_gwansim_stocks(group_id)}
+
+
+@router.post("/gwansim/groups")
+async def api_create_group(request: Request):
+    payload = await _read_payload(request)
+    group_name = str(payload.get("group_name") or "").strip()
+    codes = payload.get("codes")
+    if not group_name:
+        raise HTTPException(status_code=400, detail="그룹명을 입력하세요.")
+    gid = gwansim.add_gwansim_group(group_name, codes=codes)
+    if not gid:
+        raise HTTPException(status_code=500, detail="그룹 생성에 실패했습니다.")
+    return {"success": True, "group_id": gid}
+
+
+@router.delete("/gwansim/groups/{group_id}")
+def api_delete_group(group_id: int):
+    if not gwansim.delete_gwansim_group(group_id):
+        raise HTTPException(status_code=500, detail="그룹 삭제 중 DB 오류가 발생했습니다.")
+    return {"success": True}
+
+
+@router.post("/gwansim/groups/order")
+async def api_update_group_order(request: Request):
+    payload = await _read_payload(request)
+    if not gwansim.update_gwansim_group_order(payload.get("group_ids")):
+        raise HTTPException(status_code=400, detail="데이터가 없습니다.")
+    return {"success": True}
+
+
+@router.post("/gwansim/stocks")
+async def api_add_stock(request: Request):
+    payload = await _read_payload(request)
+    group_id = payload.get("group_id")
+    code = payload.get("code") or payload.get("shcode")
+    if group_id is None or not code:
+        raise HTTPException(status_code=400, detail="group_id와 code가 필요합니다.")
+    if not gwansim.add_gwansim_stock(int(group_id), str(code)):
+        return {"success": False, "message": "이미 등록된 종목이거나 오류가 발생했습니다."}
+    return {"success": True}
+
+
+@router.delete("/gwansim/groups/{group_id}/stocks/{shcode}")
+def api_delete_stock(group_id: int, shcode: str):
+    if not gwansim.delete_gwansim_stock(group_id, shcode):
+        raise HTTPException(status_code=500, detail="관심종목 삭제 중 오류가 발생했습니다.")
+    return {"success": True}
+
+
+@router.post("/gwansim/stocks/order")
+async def api_update_stock_order(request: Request):
+    payload = await _read_payload(request)
+    group_id = payload.get("group_id")
+    shcodes = payload.get("shcodes")
+    if group_id is None or not gwansim.update_gwansim_stock_order(int(group_id), shcodes):
+        raise HTTPException(status_code=400, detail="데이터가 부족합니다.")
+    return {"success": True}
+
+
+# ============================================================
+# 2. 일봉 / 재무 API
+# ============================================================
+@router.get("/ilbong")
+def api_get_ilbong(code: str, days: int = 150, refresh: bool = False):
+    total_start = time.perf_counter()
+    c = str(code).zfill(6)
+
+    query_start = time.perf_counter()
+    df = ilbong.get_ilbong(code=c, days=days, refresh=refresh, save_db=False)
+    query_time = time.perf_counter() - query_start
+
+    convert_start = time.perf_counter()
+    records = _clean_records(df.to_dict("records")) if not df.empty else []
+    convert_time = time.perf_counter() - convert_start
+
+    total_time = time.perf_counter() - total_start
+    print(
+        f"[ILBONG] {c} | 데이터조회: {query_time:.3f}s | "
+        f"변환: {convert_time:.3f}s | 전체: {total_time:.3f}s",
+        flush=True,
+    )
+    return {"code": c, "list_ilbong": records}
+
+
+@router.post("/ilbong/refresh")
+async def api_refresh_ilbong(request: Request):
+    payload = await _read_payload(request)
+    code = str(payload.get("code") or ilbong.CODE).zfill(6)
+    days = payload.get("days")
+    df, msg = ilbong.set_ilbong(code=code, days=days, save_db=True)
+    return {"success": not df.empty, "code": code, "message": msg, "count": len(df)}
+
+
+@router.get("/fin")
+def api_get_fin(code: str):
+    total_start = time.perf_counter()
+    c = str(code).zfill(6)
+
+    select_fn = getattr(db, "select_naver_fin", None)
+    if not callable(select_fn):
+        raise HTTPException(status_code=501, detail="select_naver_fin 함수가 준비되지 않았습니다.")
+
+    query_start = time.perf_counter()
+    df = select_fn(c)
+    query_time = time.perf_counter() - query_start
+
+    convert_start = time.perf_counter()
+    records = (
+        _clean_records(df.to_dict("records"))
+        if df is not None and not df.empty else []
+    )
+    convert_time = time.perf_counter() - convert_start
+
+    total_time = time.perf_counter() - total_start
+    print(
+        f"[FIN] {c} | 데이터조회: {query_time:.3f}s | "
+        f"변환: {convert_time:.3f}s | 전체: {total_time:.3f}s",
+        flush=True,
+    )
+    return {"code": c, "data": records}
+
+
+@router.post("/fin/refresh")
+async def api_refresh_fin(request: Request):
+    payload = await _read_payload(request)
+    code = str(payload.get("code") or "").strip()
+    if code:
+        naver_fin.set_naver_fin(code.zfill(6))
+        return {"success": True, "code": code.zfill(6)}
+    naver_fin.total_fin()
+    return {"success": True, "scope": "all"}
+
+
+# ============================================================
+# 3. 호가 / 종목 / 테마 API
+# ============================================================
+@router.get("/hoga/filter")
+def api_filter_hoga(
+    mode: str = hoga.MODE_FILTER,
+    min_rem: int = hoga.MIN_REM,
+    ratio_1: float = hoga.RATIO_1,
+    ratio_2: float = hoga.RATIO_2,
+    limit: int = hoga.TOP_N,
+):
+    sql = text(hoga.build_filter_sql(mode, min_rem, ratio_1, ratio_2))
+    params = {"min_rem": min_rem, "ratio_1": ratio_1, "ratio_2": ratio_2}
+    with db.engine.connect() as conn:
+        rows = [dict(r) for r in conn.execute(sql, params).mappings().all()]
+    return {"mode": mode, "count": len(rows), "items": rows[:limit]}
+
+
+@router.post("/hoga/collect")
+async def api_collect_hoga(request: Request):
+    payload = await _read_payload(request)
+    codes = payload.get("codes")
+    result = hoga.set_hoga(codes=codes)
+    return {"success": True, **result}
+
+
+@router.post("/kospi/collect")
+def api_collect_kospi():
+    names = start_kospi.set_kospi()
+    return {"success": True, "count": len(names)}
+
+
+@router.post("/theme/collect")
+def api_collect_theme():
+    theme.get_theme()
+    return {"success": True}
+
+
+
+
+
+
+
+
+# ============================================================
+# 4. 차트 체크박스 설정 API
+# ============================================================
+@router.get("/api/checkbox/")
+def api_get_checkbox():
+    select_fn = getattr(db, "select_tb_checkbox", None)
+    if not callable(select_fn):
+        raise HTTPException(status_code=501, detail="select_tb_checkbox 함수가 준비되지 않았습니다.")
+    return {"checkboxes": select_fn()}
+
+
+@router.post("/api/checkbox/")
+async def api_save_checkbox(request: Request):
+    update_fn = getattr(db, "update_tb_checkbox", None)
+    select_fn = getattr(db, "select_tb_checkbox", None)
+    if not callable(update_fn) or not callable(select_fn):
+        raise HTTPException(status_code=501, detail="체크박스 DB 함수가 준비되지 않았습니다.")
+
+    payload = await _read_payload(request)
+    updated = False
+
+    if "checkbox_id" in payload and "checked" in payload:
+        checked_val = payload.get("checked")
+        if isinstance(checked_val, str):
+            checked_val = checked_val.lower() in ("true", "1", "on", "yes")
+        updated = bool(update_fn(str(payload.get("checkbox_id")), bool(checked_val)))
+
+    elif isinstance(payload.get("settings"), dict):
+        for cid, val in payload["settings"].items():
+            checked_val = val.lower() in ("true", "1", "on", "yes") if isinstance(val, str) else bool(val)
+            if update_fn(str(cid), checked_val):
+                updated = True
+
+    else:
+        for cid, val in payload.items():
+            if isinstance(val, bool):
+                if update_fn(str(cid), val):
+                    updated = True
+
+    return {"success": updated, "checkboxes": select_fn()}
+
+
+
+
+# ============================================================
+# 5. 글로벌 매크로 페이지 & API (/macro, /api/macro/...)
+# ============================================================
+@router.get("/macro", response_class=HTMLResponse)
+def page_macro(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="macro.html",
+        context={},
+    )
+
+
+@router.get("/api/macro")
+def api_get_macro(
+    code: str | None = Query(default=None),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
+    days: int | None = Query(default=500, ge=1, le=5000),
+    limit: int | None = Query(default=None, ge=1),
+):
+    select_fn = getattr(db, "select_tb_macro", None)
+    if not callable(select_fn):
+        raise HTTPException(status_code=501, detail="select_tb_macro 함수가 준비되지 않았습니다.")
+
+    rows = select_fn(code=code, start_date=start_date, end_date=end_date, limit=None)
+    records = _clean_records([dict(r) for r in rows]) if rows else []
+
+    for r in records:
+        if r.get("date") is not None:
+            r["date"] = str(r["date"])[:10]
+
+    # 코드별 최근 days일 슬라이싱 (db.select_tb_macro의 전체 행 limit 함정 회피)
+    if days is not None and not start_date and not end_date:
+        grouped: dict[str, list[dict]] = {}
+        for r in records:
+            c = str(r.get("code") or "").strip()
+            if not c:
+                continue
+            grouped.setdefault(c, []).append(r)
+        sliced = []
+        for items in grouped.values():
+            items.sort(key=lambda x: str(x.get("date") or ""))
+            sliced.extend(items[-days:])
+        sliced.sort(key=lambda x: (str(x.get("code") or ""), str(x.get("date") or "")))
+        records = sliced
+
+    if limit is not None:
+        records = records[-limit:]
+
+    series: dict[str, list[dict]] = {}
+    for r in records:
+        c = str(r.get("code") or "").strip()
+        if not c:
+            continue
+        series.setdefault(c, []).append({
+            "date": str(r.get("date") or ""),
+            "close": r.get("close"),
+        })
+
+    return {
+        "code": code,
+        "count": len(records),
+        "series": series,
+        "data": records,
+    }
+
+
+@router.post("/api/macro/refresh")
+async def api_refresh_macro(request: Request):
+    payload = await _read_payload(request)
+    days_raw = payload.get("days", 500)
+    try:
+        days = max(1, int(days_raw))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="days는 정수여야 합니다.")
+
+    try:
+        df = macro_module.collect_macro(days=days, save_db=True)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"매크로 갱신 실패: {e}")
+
+    codes = sorted(df["code"].unique().tolist()) if df is not None and not df.empty else []
+    return {
+        "success": df is not None and not df.empty,
+        "days": days,
+        "count": 0 if df is None else len(df),
+        "codes": codes,
+    }
+
+
+
+
+
+
+# ============================================================
+# 6. 지수 API (/jisu/...)
+# ============================================================
+@router.get("/jisu")
+def api_get_jisu(
+    request: Request,
+    code: str | None = Query(default=None),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
+    limit: int | None = Query(default=150),
+    format: str | None = Query(default=None),
+):
+    accept = request.headers.get("accept", "")
+    wants_json = format == "json" or (
+        "application/json" in accept and "text/html" not in accept
+    )
+
+    if not wants_json:
+        return templates.TemplateResponse(
+            request=request,
+            name="jisu.html",
+            context={"init_code": code or "코스피"},
+        )
+
+    select_fn = getattr(db, "select_tb_jisu", None)
+    if not callable(select_fn):
+        raise HTTPException(status_code=501, detail="select_tb_jisu 함수가 준비되지 않았습니다.")
+
+    rows = select_fn(code=code, start_date=start_date, end_date=end_date, limit=limit)
+    records = _clean_records([dict(r) for r in rows]) if rows else []
+    return {
+        "code": code,
+        "count": len(records),
+        "data": records,
+    }
+
+
+@router.post("/jisu/refresh")
+async def api_refresh_jisu(request: Request):
+    payload = await _read_payload(request)
+    code = str(payload.get("code") or "all").strip()
+    market_div = str(payload.get("market_div") or "U").strip()
+    days_raw = payload.get("days", ilbong.DAYS)
+    try:
+        days = max(1, int(days_raw))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="days는 정수여야 합니다.")
+
+    df = ilbong.get_jisu(code=code, days=days, market_div=market_div, save_db=True)
+    codes = sorted(df["code"].dropna().unique().tolist()) if df is not None and not df.empty else []
+    return {
+        "success": df is not None and not df.empty,
+        "code": code,
+        "days": days,
+        "count": 0 if df is None else len(df),
+        "codes": codes,
+    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+@router.get("/fin/page", response_class=HTMLResponse)
+def page_fin(request: Request, code: str = "005930", name: str = "삼성전자"):
+    return templates.TemplateResponse(
+        request=request,
+        name="fin.html",
+        context={
+            "groups": gwansim.get_gwansim_groups_data(),
+            "kospi": gwansim.get_kospi_stocks(),
+            "init_code": str(code).zfill(6),
+            "init_name": name,
+        },
+    )
+
+
+
+
+
+
+@router.get("/fin/view", response_class=HTMLResponse)
+def page_fin(request: Request, code: str = "005930", name: str = "삼성전자"):
+    return templates.TemplateResponse(
+        request=request,
+        name="fin.html",
+        context={
+            "groups": gwansim.get_gwansim_groups_data(),
+            "kospi": gwansim.get_kospi_stocks(),
+            "init_code": str(code).zfill(6),
+            "init_name": name,
+        },
+    )
+
+
+
+
+
+
+
+
+@router.get("/golden", response_class=HTMLResponse)
+def page_golden(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="golden.html",
+        context={},
+    )
+
+@router.post("/golden_api")
+async def run_golden_sql(payload: dict = Body(...)):
+    sql_text = (payload or {}).get("sql", "").strip()
+    if not sql_text:
+        return JSONResponse({"error": "SQL을 입력해 주세요."})
+
+    try:
+        with db.engine.connect() as conn:
+            result = conn.execute(text(sql_text))
+            if result.returns_rows:
+                columns = list(result.keys())
+                rows = []
+                for r in result.fetchall():
+                    cleaned_row = []
+                    for v in r:
+                        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                            cleaned_row.append(None)
+                        else:
+                            cleaned_row.append(v)
+                    rows.append(cleaned_row)
+                body = {"columns": columns, "rows": rows}
+            else:
+                body = {"columns": ["status"], "rows": [["OK"]]}
+        return Response(
+            content=json.dumps(body, ensure_ascii=False, default=str, allow_nan=False),
+            media_type="application/json",
+        )
+    except Exception as e:
+        return JSONResponse({"error": str(e)})
+
+
+
+    
+
+
+
+@router.get("/strategy", response_class=HTMLResponse)
+def page_strategy(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/strategy.html",
+        context={},
+    )
+
+
+
+
+
+
+
+
+
+
+
+@router.get("/st_macd", response_class=HTMLResponse)
+def page_st_macd(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_macd.html",
+        context={
+            "strategy_title": "MACD 전략",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_macd_data")
+def api_st_macd_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_macd_series_by_codes(code_list, limit_days=150)
+
+    list_data = db.select_macd_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+@router.get("/st_macd", response_class=HTMLResponse)
+def page_st_macd(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_macd.html",
+        context={
+            "strategy_title": "MACD 전략",
+            "mode": mode,
+        },
+    )
+
+
+
+
+
+
+
+
+
+
+
+@router.get("/st_hoga", response_class=HTMLResponse)
+def page_st_hoga(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_hoga.html",
+        context={
+            "strategy_title": "호가틱 전략",
+            "st_id": "st_hoga",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_hoga_data")
+def api_st_hoga_data(mode: str = "buy"):
+    list_data = db.select_hoga_strategy_stocks(mode=mode)
+    return {"list_data": list_data}
+
+
+
+
+
+
+
+
+
+
+@router.get("/st_rsi", response_class=HTMLResponse)
+def page_st_rsi(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_rsi.html",
+        context={
+            "strategy_title": "RSI 전략",
+            "st_id": "st_rsi",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_rsi_data")
+def api_st_rsi_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_rsi_series_by_codes(code_list, limit_days=150)
+
+    list_data = db.select_rsi_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+
+
+
+
+
+
+
+
+
+@router.get("/st_bol", response_class=HTMLResponse)
+def page_st_bol(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_bol.html",
+        context={
+            "strategy_title": "볼린저밴드 전략",
+            "st_id": "st_bol",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_bol_data")
+def api_st_bol_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_bol_series_by_codes(code_list, limit_days=150)
+
+    list_data = db.select_bol_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+@router.get("/st_ilmok", response_class=HTMLResponse)
+def page_st_ilmok(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_ilmok.html",
+        context={
+            "strategy_title": "일목균형표 전략",
+            "st_id": "st_ilmok",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_ilmok_data")
+def api_st_ilmok_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_ilmok_series_by_codes(code_list, limit_days=150)
+
+    list_data = db.select_ilmok_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+@router.get("/st_vol", response_class=HTMLResponse)
+def page_st_vol(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_vol.html",
+        context={
+            "strategy_title": "거래량 전략",
+            "st_id": "st_vol",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_vol_data")
+def api_st_vol_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_vol_series_by_codes(code_list, limit_days=150)
+
+    list_data = db.select_vol_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+@router.get("/st_ma5", response_class=HTMLResponse)
+def page_st_ma5(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_ma5.html",
+        context={
+            "strategy_title": "5일선 전략",
+            "st_id": "st_ma5",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_ma5_data")
+def api_st_ma5_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_ma5_series_by_codes(code_list, limit_days=150)
+
+    list_data = db.select_ma5_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+
+
+
+@router.get("/st_ma20", response_class=HTMLResponse)
+def page_st_ma20(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_ma20.html",
+        context={
+            "strategy_title": "20일선 전략",
+            "st_id": "st_ma20",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_ma20_data")
+def api_st_ma20_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_ma20_series_by_codes(code_list, limit_days=150)
+
+    list_data = db.select_ma20_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+
+@router.get("/st_sales", response_class=HTMLResponse)
+def page_st_sales(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_sales.html",
+        context={
+            "strategy_title": "매출 전략",
+            "st_id": "st_sales",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_sales_data")
+def api_st_sales_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_sales_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_sales_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+@router.get("/st_salesqoq", response_class=HTMLResponse)
+def page_st_salesqoq(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_salesqoq.html",
+        context={
+            "strategy_title": "매출 QoQ 전략",
+            "st_id": "st_salesqoq",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_salesqoq_data")
+def api_st_salesqoq_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_salesqoq_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_salesqoq_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+
+@router.get("/st_sales_year", response_class=HTMLResponse)
+def page_st_sales_year(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_sales.html",
+        context={
+            "strategy_title": "매출·영업이익 전략 (연도)",
+            "st_id": "st_sales",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_sales_data_year")
+def api_st_sales_data_year(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_sales_series_by_codes_year(code_list, limit_periods=5)
+
+    list_data = db.select_sales_strategy_stocks_year(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+
+
+
+
+@router.get("/st_asset", response_class=HTMLResponse)
+def page_st_asset(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_asset.html",
+        context={
+            "strategy_title": "자산 전략",
+            "st_id": "st_asset",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_asset_data")
+def api_st_asset_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_asset_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_asset_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+@router.get("/st_cf", response_class=HTMLResponse)
+def page_st_cf(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_cf.html",
+        context={
+            "strategy_title": "현금흐름 전략",
+            "st_id": "st_cf",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_cf_data")
+def api_st_cf_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_cf_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_cf_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+
+@router.get("/st_eps", response_class=HTMLResponse)
+def page_st_eps(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_eps.html",
+        context={
+            "strategy_title": "EPS 전략",
+            "st_id": "st_eps",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_eps_data")
+def api_st_eps_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_eps_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_eps_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+@router.get("/st_epsqoq", response_class=HTMLResponse)
+def page_st_epsqoq(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_epsqoq.html",
+        context={
+            "strategy_title": "EPS QoQ 전략",
+            "st_id": "st_epsqoq",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_epsqoq_data")
+def api_st_epsqoq_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_epsqoq_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_epsqoq_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+
+
+@router.get("/st_margin", response_class=HTMLResponse)
+def page_st_margin(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_margin.html",
+        context={
+            "strategy_title": "영업이익률 전략",
+            "st_id": "st_margin",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_margin_data")
+def api_st_margin_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_margin_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_margin_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+@router.get("/st_roe", response_class=HTMLResponse)
+def page_st_roe(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_roe.html",
+        context={
+            "strategy_title": "ROE 전략",
+            "st_id": "st_roe",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_roe_data")
+def api_st_roe_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_roe_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_roe_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }
+
+
+
+@router.get("/st_dept", response_class=HTMLResponse)
+def page_st_dept(request: Request, mode: str = "buy"):
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_dept.html",
+        context={
+            "strategy_title": "부채비율 전략",
+            "st_id": "st_dept",
+            "mode": mode,
+        },
+    )
+
+
+@router.get("/st_dept_data")
+def api_st_dept_data(mode: str = "buy", codes: str | None = Query(default=None)):
+    if codes:
+        code_list = [c.strip() for c in codes.split(",") if c.strip()]
+        return db.select_dept_series_by_codes(code_list, limit_periods=8)
+
+    list_data = db.select_dept_strategy_stocks(mode=mode)
+    return {
+        "list_data": list_data,
+        "json_ilbong": {},
+    }

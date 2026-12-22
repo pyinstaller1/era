@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>지수 모니터 - 3단</title>
+    <script src="/static/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard-subset.css">
+    <style>
+        html, body {
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Pretendard', sans-serif;
+            background: #f8fafc;
+            color: #0f172a;
+        }
+        body {
+            padding: 14px;
+            box-sizing: border-box;
+        }
+        .tiers-wrap {
+            height: 100%;
+            display: flex;
+            flex-direction: row;
+            gap: 14px;
+            box-sizing: border-box;
+        }
+        .tier-scroll {
+            flex: 1;
+            min-width: 0;
+            height: 100%;
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-gutter: stable;
+            background: #fff;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 12px 14px;
+            box-sizing: border-box;
+        }
+        .tier-box {
+            padding-bottom: 18px;
+            margin-bottom: 18px;
+            border-bottom: 1px solid #cbd5e1;
+        }
+        .tier-box:last-child {
+            padding-bottom: 0;
+            margin-bottom: 0;
+            border-bottom: none;
+        }
+        .tier-header {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+        .tier-title {
+            font-size: 18px;
+            font-weight: 800;
+        }
+        .tier-close {
+            font-size: 16px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: #475569;
+        }
+        .tier-close.up {
+            color: #d60000;
+        }
+        .tier-close.down {
+            color: #0057d8;
+        }
+        .tier-status {
+            font-size: 12px;
+            color: #dc2626;
+        }
+        .chart-wrapper {
+            position: relative;
+            width: 700px;
+        }
+        .ma-legend {
+            position: absolute;
+            top: 0px;
+            left: 7px;
+            z-index: 4;
+            background: rgba(255, 255, 255, 0.85);
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            pointer-events: none;
+        }
+        .ohlcv-hud {
+            display: none;
+            position: absolute;
+            top: 0px;
+            left: 7px;
+            z-index: 20;
+            pointer-events: none;
+            background: rgba(255, 255, 255, 0.96);
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 2px 7px;
+            font-size: 11px;
+            line-height: 1.28;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .ohlcv-hud .hud-meta {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 10px;
+            color: #64748b;
+        }
+        .ohlcv-hud .hud-date {
+            font-weight: 700;
+            color: #475569;
+        }
+        .ohlcv-hud .hud-line {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .ohlcv-hud .hud-up {
+            color: #d60000;
+            font-weight: 600;
+        }
+        .ohlcv-hud .hud-down {
+            color: #0057d8;
+            font-weight: 600;
+        }
+        .rsi-hud {
+            display: none;
+            position: absolute;
+            top: 4px;
+            left: 7px;
+            z-index: 20;
+            pointer-events: none;
+            background: rgba(255, 255, 255, 0.96);
+            color: #0f172a;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            padding: 1px 6px;
+            font-size: 11px;
+            line-height: 1.3;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="tiers-wrap">
+        <div class="tier-scroll" data-tier="1">
+            <div class="tier-box" data-code="코스피">
+                <div class="tier-header">
+                    <div class="tier-title">코스피</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="나스닥">
+                <div class="tier-header">
+                    <div class="tier-title">나스닥</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="다우">
+                <div class="tier-header">
+                    <div class="tier-title">다우</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="닛케이">
+                <div class="tier-header">
+                    <div class="tier-title">일본 닛케이</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="코스닥">
+                <div class="tier-header">
+                    <div class="tier-title">코스닥</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tier-scroll" data-tier="2">
+            <div class="tier-box" data-code="미국반도체">
+                <div class="tier-header">
+                    <div class="tier-title">미국 반도체</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="미국바이오">
+                <div class="tier-header">
+                    <div class="tier-title">미국 바이오</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="미국에너지">
+                <div class="tier-header">
+                    <div class="tier-title">미국 에너지</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="tier-scroll" data-tier="3">
+            <div class="tier-box" data-code="한국반도체">
+                <div class="tier-header">
+                    <div class="tier-title">한국 반도체</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="한국바이오">
+                <div class="tier-header">
+                    <div class="tier-title">한국 바이오</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+
+            <div class="tier-box" data-code="한국에너지">
+                <div class="tier-header">
+                    <div class="tier-title">한국 에너지</div>
+                    <div class="tier-close"></div>
+                    <div class="tier-status"></div>
+                </div>
+                <div class="chart-wrapper">
+                    <div class="chart-container" style="width:700px; height:303px; position:relative; z-index:1;"></div>
+                    <div class="rsi-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="rsi-label" style="position:absolute;top:7px;left:8px;z-index:10;font-size:16px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333;font-variant-numeric:tabular-nums;">RSI</div>
+                        <div class="rsi-hud"></div>
+                    </div>
+                    <div class="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
+                        <div class="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                    </div>
+                    <div class="ma-legend">
+                        <span style="color:#FF9800">5</span>
+                        <span style="color:#9C27B0; margin-left:3px;">20</span>
+                        <span style="color:#2196F3; margin-left:3px;">60</span>
+                        <span style="color:#F44336; margin-left:3px;">120</span>
+                    </div>
+                    <div class="ohlcv-hud"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const TILE_INSTANCES = new Map();
+
+        function parseNum(v, fallback = null) {
+            if (v === null || v === undefined || v === '') return fallback;
+            const n = Number(String(v).replace(/,/g, '').trim());
+            return Number.isNaN(n) ? fallback : n;
+        }
+
+        function formatDateStr(val) {
+            if (!val) return '';
+            const digits = String(val).replace(/\D/g, '').slice(0, 8);
+            if (digits.length === 8) {
+                return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+            }
+            return String(val).slice(0, 10);
+        }
+
+        function formatCompactAxis(price) {
+            const v = Math.round(price);
+            const abs = Math.abs(v);
+            if (abs >= 1000000) {
+                const m = v / 1000000;
+                return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+            }
+            if (abs >= 10000) {
+                const k = v / 1000;
+                return `${Number.isInteger(k) ? k : Math.round(k)}K`;
+            }
+            return v.toLocaleString('ko-KR');
+        }
+
+        function destroyTileCharts(box) {
+            const prev = TILE_INSTANCES.get(box);
+            if (!prev) return;
+            [prev.myChart, prev.rsiChart, prev.macdChart].forEach(c => {
+                if (c) c.remove();
+            });
+            TILE_INSTANCES.delete(box);
+        }
+
+        function updateCloseBadge(box, chartData) {
+            const closeEl = box.querySelector('.tier-close');
+            if (!closeEl) return;
+            closeEl.classList.remove('up', 'down');
+            if (!chartData.length) {
+                closeEl.textContent = '';
+                return;
+            }
+            const last = chartData[chartData.length - 1];
+            const prev = chartData.length >= 2 ? chartData[chartData.length - 2] : null;
+            const lastClose = Number(last.close);
+            if (Number.isNaN(lastClose)) {
+                closeEl.textContent = '';
+                return;
+            }
+
+            const priceText = Math.round(lastClose).toLocaleString('ko-KR');
+            if (!prev || Number.isNaN(Number(prev.close)) || Number(prev.close) === 0) {
+                closeEl.textContent = priceText;
+                return;
+            }
+
+            const prevClose = Number(prev.close);
+            const diff = lastClose - prevClose;
+            const pct = (diff / prevClose) * 100;
+            const pctText = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+
+            if (diff > 0) {
+                closeEl.classList.add('up');
+                closeEl.textContent = `${priceText} ▲ (${pctText})`;
+            } else if (diff < 0) {
+                closeEl.classList.add('down');
+                closeEl.textContent = `${priceText} ▼ (${pctText})`;
+            } else {
+                closeEl.textContent = `${priceText} - (0.00%)`;
+            }
+        }
+
+        function updateRsiLabel(rsiLabel, rsiPoints) {
+            if (!rsiLabel) return;
+            const lastRsi = rsiPoints.length ? rsiPoints[rsiPoints.length - 1].value : null;
+            if (lastRsi == null || Number.isNaN(Number(lastRsi))) {
+                rsiLabel.innerHTML = 'RSI <span style="font-size:13px;font-weight:400;color:#64748b;margin-left:3px;">-</span>';
+                return;
+            }
+            const num = Number(lastRsi);
+            const color = num >= 70 ? '#d9534f' : (num <= 30 ? '#337ab7' : '#475569');
+            rsiLabel.innerHTML = `RSI <span style="font-size:13px;font-weight:400;color:${color};margin-left:3px;">${num.toFixed(1)}</span>`;
+        }
+
+        function renderIndexTile(box, rows) {
+            destroyTileCharts(box);
+            const statusEl = box.querySelector('.tier-status');
+            if (statusEl) statusEl.textContent = '';
+
+            const container = box.querySelector('.chart-container');
+            const rsiContainer = box.querySelector('.rsi-container');
+            const macdContainer = box.querySelector('.macd-container');
+            const hud = box.querySelector('.ohlcv-hud');
+            const maLegend = box.querySelector('.ma-legend');
+            const rsiHud = box.querySelector('.rsi-hud');
+            const rsiLabel = box.querySelector('.rsi-label');
+
+            if (maLegend) maLegend.style.display = 'block';
+            if (rsiLabel) {
+                rsiLabel.style.display = 'block';
+                rsiLabel.innerHTML = 'RSI <span style="font-size:13px;font-weight:400;color:#64748b;margin-left:3px;">-</span>';
+            }
+            if (hud) { hud.style.display = 'none'; hud.innerHTML = ''; }
+            if (rsiHud) { rsiHud.style.display = 'none'; rsiHud.innerHTML = ''; }
+
+            if (!rows.length || typeof LightweightCharts === 'undefined') {
+                updateCloseBadge(box, []);
+                if (statusEl) statusEl.textContent = '데이터 없음';
+                return;
+            }
+
+            const chartData = rows.map(item => ({
+                time: formatDateStr(item.date),
+                open: parseNum(item.open, 0),
+                high: parseNum(item.high, 0),
+                low: parseNum(item.low, 0),
+                close: parseNum(item.close, 0),
+                volume: parseNum(item.volume, 0),
+                ma5: item.ma5,
+                ma20: item.ma20,
+                ma60: item.ma60,
+                ma120: item.ma120,
+                rsi: item.rsi14,
+                macd: item.macd,
+                macd9: item.macd9,
+            })).filter(d => d.time);
+
+            updateCloseBadge(box, chartData);
+            if (!chartData.length) {
+                if (statusEl) statusEl.textContent = '유효 날짜 없음';
+                return;
+            }
+
+            const dataByTime = new Map(chartData.map(d => [d.time, d]));
+
+            const crosshairNoHorz = {
+                mode: LightweightCharts.CrosshairMode.Normal,
+                vertLine: {
+                    visible: true,
+                    labelVisible: false,
+                    width: 1,
+                    color: 'rgba(71, 85, 105, 0.75)',
+                    style: LightweightCharts.LineStyle.Dotted,
+                },
+                horzLine: {
+                    visible: false,
+                    labelVisible: false,
+                },
+            };
+
+            const myChart = LightweightCharts.createChart(container, {
+                width: 700,
+                height: 300,
+                layout: { attributionLogo: false },
+                rightPriceScale: { minimumWidth: 75, scaleMargins: { top: 0.01, bottom: 0.12 } },
+                timeScale: { rightOffset: 10, barSpacing: 6, fixLeftEdge: true, fixRightEdge: true },
+                crosshair: crosshairNoHorz,
+                localization: {
+                    priceFormatter: price => Math.round(Number(price)).toLocaleString('ko-KR'),
+                },
+            });
+
+            const volumeSeries = myChart.addSeries(LightweightCharts.HistogramSeries, {
+                priceFormat: { type: 'volume' },
+                priceScaleId: '',
+                priceLineVisible: false,
+                lastValueVisible: false,
+            });
+            volumeSeries.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+            volumeSeries.setData(chartData.map(d => ({
+                time: d.time,
+                value: d.volume,
+                color: d.close >= d.open ? 'rgba(214,0,0,0.35)' : 'rgba(0,87,216,0.35)',
+            })));
+
+            const maSettings = [
+                { key: 'ma5', color: '#FF9800', width: 0.8 },
+                { key: 'ma20', color: '#9C27B0', width: 0.8 },
+                { key: 'ma60', color: '#2196F3', width: 0.8 },
+                { key: 'ma120', color: '#F44336', width: 0.8 },
+            ];
+
+            const maSeriesList = maSettings.map(ma => myChart.addSeries(LightweightCharts.LineSeries, {
+                color: ma.color,
+                lineWidth: ma.width,
+                visible: true,
+                priceFormat: { type: 'price', precision: 0, minMove: 1 },
+                title: '',
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false,
+                autoscaleInfoProvider: () => null,
+            }));
+
+            const minPrice = Math.min(...chartData.map(d => d.low));
+            const maxPrice = Math.max(...chartData.map(d => d.high));
+            const buffer = (maxPrice - minPrice) * 0.5;
+            maSettings.forEach((ma, idx) => {
+                maSeriesList[idx].setData(
+                    chartData
+                        .map(d => ({ time: d.time, value: d[ma.key] }))
+                        .filter(d => d.value != null && !Number.isNaN(Number(d.value)) && Number(d.value) >= minPrice - buffer && Number(d.value) <= maxPrice + buffer)
+                        .map(d => ({ time: d.time, value: Number(d.value) }))
+                );
+            });
+
+            const candleSeries = myChart.addSeries(LightweightCharts.CandlestickSeries, {
+                upColor: '#d60000',
+                borderUpColor: '#d60000',
+                wickUpColor: '#d60000',
+                downColor: '#0057d8',
+                borderDownColor: '#0057d8',
+                wickDownColor: '#0057d8',
+                priceFormat: { type: 'price', precision: 0, minMove: 1 },
+                priceLineVisible: false,
+                lastValueVisible: false,
+            });
+            candleSeries.setData(chartData);
+
+            const hideHudAndRestoreLegend = () => {
+                if (hud) hud.style.display = 'none';
+                if (maLegend) maLegend.style.display = 'block';
+            };
+
+            myChart.subscribeCrosshairMove(param => {
+                if (!hud) return;
+                if (
+                    !param || !param.time || !param.point ||
+                    param.point.x < 0 || param.point.y < 0 ||
+                    param.point.x > container.clientWidth || param.point.y > container.clientHeight
+                ) {
+                    hideHudAndRestoreLegend();
+                    return;
+                }
+
+                const timeKey = typeof param.time === 'string'
+                    ? param.time
+                    : `${param.time.year}-${String(param.time.month).padStart(2, '0')}-${String(param.time.day).padStart(2, '0')}`;
+                const shortDate = timeKey.length >= 10 ? timeKey.slice(5) : timeKey;
+                const seriesBar = param.seriesData?.get(candleSeries);
+                const raw = dataByTime.get(timeKey);
+                const open = seriesBar?.open ?? raw?.open;
+                const high = seriesBar?.high ?? raw?.high;
+                const low = seriesBar?.low ?? raw?.low;
+                const close = seriesBar?.close ?? raw?.close;
+                const volume = raw?.volume ?? 0;
+
+                if (open == null || high == null || low == null || close == null) {
+                    hideHudAndRestoreLegend();
+                    return;
+                }
+
+                const fmtInt = v => Math.round(Number(v)).toLocaleString('ko-KR');
+                const dirClass = close >= open ? 'hud-up' : 'hud-down';
+                hud.innerHTML =
+                    `<div class="hud-meta">` +
+                        `<span class="hud-date">${shortDate}</span>` +
+                        `<span>거래량 ${fmtInt(volume)}</span>` +
+                    `</div>` +
+                    `<div class="hud-line">` +
+                        `<span>시 <span class="${dirClass}">${fmtInt(open)}</span></span>` +
+                        `<span>종 <span class="${dirClass}">${fmtInt(close)}</span></span>` +
+                    `</div>` +
+                    `<div class="hud-line">` +
+                        `<span>고 <span class="hud-up">${fmtInt(high)}</span></span>` +
+                        `<span>저 <span class="hud-down">${fmtInt(low)}</span></span>` +
+                    `</div>`;
+                if (maLegend) maLegend.style.display = 'none';
+                hud.style.display = 'block';
+            });
+
+            const rsiChart = LightweightCharts.createChart(rsiContainer, {
+                width: 700,
+                height: 80,
+                layout: { attributionLogo: false, textColor: 'rgba(0, 0, 0, 0)' },
+                rightPriceScale: { minimumWidth: 75, scaleMargins: { top: 0.05, bottom: 0.05 }, ticksVisible: false },
+                crosshair: crosshairNoHorz,
+                localization: { priceFormatter: price => String(Math.round(price)) },
+                grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+                timeScale: { visible: false, fixLeftEdge: true, fixRightEdge: true },
+            });
+
+            const rsiPoints = chartData
+                .filter(d => d.rsi != null && !Number.isNaN(Number(d.rsi)))
+                .map(d => ({ time: d.time, value: Number(d.rsi) }));
+            updateRsiLabel(rsiLabel, rsiPoints);
+
+            const firstTime = rsiPoints[0]?.time;
+            const lastTime = rsiPoints[rsiPoints.length - 1]?.time;
+
+            if (firstTime && lastTime) {
+                const rangeAnchor = rsiChart.addSeries(LightweightCharts.LineSeries, {
+                    color: 'rgba(0, 0, 0, 0)', lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+                });
+                rangeAnchor.setData([{ time: firstTime, value: 0 }, { time: lastTime, value: 100 }]);
+
+                const over70 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                    lineColor: 'transparent', topColor: 'rgba(255,0,0,0.25)', bottomColor: 'rgba(255,0,0,0.25)',
+                    baseValue: { type: 'price', price: 70 }, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+                });
+                over70.setData(rsiPoints.map(d => ({ time: d.time, value: d.value >= 70 ? d.value : 0 })));
+
+                const white70 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                    lineColor: 'transparent', topColor: 'rgba(255,255,255,1)', bottomColor: 'rgba(255,255,255,1)',
+                    priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+                });
+                white70.setData(rsiPoints.map(d => ({ time: d.time, value: 70 })));
+
+                const under30 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                    lineColor: 'transparent', topColor: 'rgba(0,0,255,0.25)', bottomColor: 'rgba(0,0,255,0.25)',
+                    baseValue: { type: 'price', price: 30 }, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+                });
+                under30.setData(rsiPoints.map(d => ({ time: d.time, value: d.value <= 30 ? d.value : 30 })));
+
+                const white30 = rsiChart.addSeries(LightweightCharts.AreaSeries, {
+                    lineColor: 'transparent', topColor: 'rgba(255,255,255,1)', bottomColor: 'rgba(255,255,255,1)',
+                    priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+                });
+                white30.setData(rsiPoints.map(d => ({ time: d.time, value: 30 })));
+            }
+
+            const rsiLine = rsiChart.addSeries(LightweightCharts.LineSeries, {
+                color: '#64748B', lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false,
+                crosshairMarkerVisible: false,
+                autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 }, margins: { above: 0, below: 0 } }),
+            });
+            rsiLine.setData(rsiPoints);
+
+            [
+                { price: 70, color: 'rgba(217, 83, 79, 0.85)' },
+                { price: 30, color: 'rgba(51, 122, 183, 0.85)' },
+            ].forEach(level => {
+                rsiLine.createPriceLine({ price: level.price, color: level.color, lineWidth: 1, lineVisible: false, axisLabelVisible: true, title: '' });
+            });
+
+            if (firstTime && lastTime) {
+                [
+                    { price: 70, color: 'rgba(211, 47, 47, 0.75)' },
+                    { price: 50, color: 'rgba(148, 163, 184, 0.55)' },
+                    { price: 30, color: 'rgba(25, 118, 210, 0.75)' },
+                ].forEach(ref => {
+                    const refLine = rsiChart.addSeries(LightweightCharts.LineSeries, {
+                        color: ref.color, lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dotted,
+                        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+                    });
+                    refLine.setData([{ time: firstTime, value: ref.price }, { time: lastTime, value: ref.price }]);
+                });
+            }
+
+            const hideRsiHudAndRestoreLabel = () => {
+                if (rsiHud) rsiHud.style.display = 'none';
+                if (rsiLabel) rsiLabel.style.display = 'block';
+            };
+            const rsiByTime = new Map(rsiPoints.map(p => [p.time, p.value]));
+
+            rsiChart.subscribeCrosshairMove(param => {
+                if (!rsiHud) return;
+                if (
+                    !param || !param.time || !param.point ||
+                    param.point.x < 0 || param.point.y < 0 ||
+                    param.point.x > rsiContainer.clientWidth || param.point.y > rsiContainer.clientHeight
+                ) {
+                    hideRsiHudAndRestoreLabel();
+                    return;
+                }
+                const timeKey = typeof param.time === 'string'
+                    ? param.time
+                    : `${param.time.year}-${String(param.time.month).padStart(2, '0')}-${String(param.time.day).padStart(2, '0')}`;
+                const shortDate = timeKey.length >= 10 ? timeKey.slice(5) : timeKey;
+                const rsiVal = param.seriesData?.get(rsiLine)?.value ?? rsiByTime.get(timeKey);
+                if (rsiVal == null || Number.isNaN(Number(rsiVal))) {
+                    hideRsiHudAndRestoreLabel();
+                    return;
+                }
+                const num = Number(rsiVal);
+                const color = num >= 70 ? '#d9534f' : (num <= 30 ? '#337ab7' : '#0f172a');
+                rsiHud.innerHTML =
+                    `<span style="font-weight:700; color:#475569; margin-right:5px;">${shortDate}</span>` +
+                    `<span style="font-weight:700; color:${color};">${num.toFixed(2)}</span>`;
+                if (rsiLabel) rsiLabel.style.display = 'none';
+                rsiHud.style.display = 'block';
+            });
+
+            const macdChart = LightweightCharts.createChart(macdContainer, {
+                width: 700,
+                height: 80,
+                layout: { attributionLogo: false },
+                rightPriceScale: { minimumWidth: 75, scaleMargins: { top: 0.05, bottom: 0.05 } },
+                crosshair: crosshairNoHorz,
+                localization: { priceFormatter: formatCompactAxis },
+                grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+                timeScale: { visible: false, fixLeftEdge: true, fixRightEdge: true },
+            });
+            const hist = macdChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
+            hist.setData(chartData.filter(d => d.macd != null && d.macd9 != null).map(d => {
+                const diff = Number(d.macd) - Number(d.macd9);
+                return { time: d.time, value: diff, color: diff >= 0 ? 'rgba(214,0,0,0.5)' : 'rgba(0,87,216,0.5)' };
+            }));
+            const m9 = macdChart.addSeries(LightweightCharts.LineSeries, { color: '#FF9800', lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+            m9.setData(chartData.filter(d => d.macd9 != null).map(d => ({ time: d.time, value: Number(d.macd9) })));
+            const m12 = macdChart.addSeries(LightweightCharts.LineSeries, { color: '#1976D2', lineWidth: 1.2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+            m12.setData(chartData.filter(d => d.macd != null).map(d => ({ time: d.time, value: Number(d.macd) })));
+
+            const maxIdx = chartData.length - 1;
+            const allCharts = [myChart, rsiChart, macdChart];
+            let isSyncingRange = false;
+
+            function clampRange(range) {
+                const width = Math.max(10, range.to - range.from);
+                let to = Math.min(maxIdx, range.to);
+                let from = to - width;
+                if (from < 0) {
+                    from = 0;
+                    to = Math.min(maxIdx, from + width);
+                }
+                return { from, to };
+            }
+
+            allCharts.forEach(sourceChart => {
+                sourceChart.timeScale().subscribeVisibleLogicalRangeChange(range => {
+                    if (!range || isSyncingRange) return;
+                    const clamped = clampRange(range);
+                    const outOfBounds = Math.abs(clamped.from - range.from) > 0.01 || Math.abs(clamped.to - range.to) > 0.01;
+                    isSyncingRange = true;
+                    if (outOfBounds) sourceChart.timeScale().setVisibleLogicalRange(clamped);
+                    allCharts.forEach(targetChart => {
+                        if (targetChart !== sourceChart) targetChart.timeScale().setVisibleLogicalRange(clamped);
+                    });
+                    isSyncingRange = false;
+                });
+            });
+
+            if (chartData.length > 100) {
+                myChart.timeScale().setVisibleLogicalRange({ from: chartData.length - 100, to: chartData.length - 1 });
+            } else {
+                myChart.timeScale().fitContent();
+            }
+
+            TILE_INSTANCES.set(box, { myChart, rsiChart, macdChart });
+        }
+
+        async function loadTile(box) {
+            const code = box.dataset.code;
+            const statusEl = box.querySelector('.tier-status');
+            if (!code) return;
+            try {
+                const url = `/jisu?code=${encodeURIComponent(code)}&limit=250&format=json`;
+                const res = await fetch(url, { headers: { Accept: 'application/json' } });
+                const rawText = await res.text();
+                let data = {};
+                try { data = JSON.parse(rawText); } catch (_) {}
+
+                if (!res.ok) {
+                    const msg = data.error || data.message || `HTTP ${res.status}`;
+                    console.error(`[${code}] 조회 실패:`, msg, rawText.slice(0, 200));
+                    if (statusEl) statusEl.textContent = `${code} 응답 오류: ${msg}`;
+                    renderIndexTile(box, []);
+                    return;
+                }
+
+                const list = Array.isArray(data.data) ? data.data
+                    : Array.isArray(data.rows) ? data.rows
+                    : Array.isArray(data.items) ? data.items
+                    : [];
+
+                if (!list.length) {
+                    console.warn(`[${code}] 빈 데이터:`, Object.keys(data));
+                    if (statusEl) statusEl.textContent = `데이터 없음 (code=${code})`;
+                    renderIndexTile(box, []);
+                    return;
+                }
+
+                const rows = list.sort((a, b) => formatDateStr(a.date).localeCompare(formatDateStr(b.date)));
+                renderIndexTile(box, rows);
+            } catch (e) {
+                console.error(`지수 조회 오류 (${code}):`, e);
+                if (statusEl) statusEl.textContent = `네트워크 오류: ${e.message}`;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const boxes = Array.from(document.querySelectorAll('.tier-box'));
+            boxes.forEach(loadTile);
+        });
+    </script>
+</body>
+</html>

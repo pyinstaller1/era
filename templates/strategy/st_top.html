@@ -1,0 +1,259 @@
+﻿<style>
+.top-control-bar {
+    height: 70px;
+    background-color: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 24px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+    z-index: 10;
+    flex-shrink: 0;
+}
+
+.title-area h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.title-area span {
+    font-size: 15px;
+    color: #64748b;
+}
+
+.right-control-area {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.btn {
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    border: none;
+    cursor: pointer;
+    text-decoration: none;
+    background-color: #64748b;
+    color: white;
+}
+
+.btn:hover {
+    filter: brightness(1.15);
+    transform: translateY(-1px);
+}
+</style>
+
+<div class="top-control-bar">
+    <div class="title-area">
+        <h1>{{ strategy_title or "전략" }}</h1>
+        <span id="stock-count">종목 수: 계산 중...</span>
+    </div>
+
+    <div class="right-control-area">
+        <div style="display:flex;align-items:center;gap:15px;margin-right:15px;padding:5px 15px;border:1px solid #e2e8f0;border-radius:8px;background-color:#f8fafc;">
+            <label style="font-size:15px;cursor:pointer;">
+                <input type="radio" name="mode" value="buy" {% if (mode or 'buy') == 'buy' %}checked{% endif %} onchange="loadData(this.value)"> 매수 📈
+            </label>
+            <label style="font-size:15px;cursor:pointer;">
+                <input type="radio" name="mode" value="sell" {% if mode == 'sell' %}checked{% endif %} onchange="loadData(this.value)"> 매도 📉
+            </label>
+            <label style="font-size:15px;cursor:pointer;">
+                <input type="radio" name="mode" value="etc" {% if mode == 'etc' %}checked{% endif %} onchange="loadData(this.value)"> 나머지
+            </label>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;cursor:pointer;user-select:none;">
+            <input type="checkbox" id="check-all-stocks" style="width:16px;height:16px;cursor:pointer;">
+            전체 선택
+        </label>
+
+        <button type="button" class="btn" onclick="openGroupModal()" style="background-color:#2563eb; padding:8px 7px;">🌟 관심종목 추가</button>
+
+        {% if strategy_button_html %}
+            {{ strategy_button_html | safe }}
+        {% endif %}
+
+        <button type="button" class="btn" onclick="openSqlModal()" style="background-color:#2563eb;">💾 SQL</button>
+
+        <button
+            type="button"
+            onclick="goGoldenFromModal()"
+            onmouseover="this.style.background='#f0f7ff'"
+            onmouseout="this.style.background='#ffffff'"
+            style="width:110px; height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:14px;font-weight:550;">
+            🟡 Golden
+        </button>
+
+        <a href="/strategy" style="text-decoration:none;height:100%;">
+            <button
+                type="button"
+                onmouseover="this.style.background='#f0f7ff'"
+                onmouseout="this.style.background='#ffffff'"
+                style="width:110px; height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:15px;font-weight:550;">
+                🚀 매매전략
+            </button>
+        </a>
+
+        <button type="button" class="btn" onclick="location.href='/?code='+(selectedCode||'005930')+'&name='+encodeURIComponent(selectedName||'삼성전자')">➔ 메인으로</button>
+    </div>
+</div>
+
+<div id="groupModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:2000;justify-content:center;align-items:center;">
+    <div style="background:#fff;padding:20px;border-radius:8px;width:320px;box-shadow:0 4px 6px rgba(0,0,0,0.1);">
+        <h3 style="margin-top:0;">관심그룹 선택</h3>
+        <select id="groupSelect" style="width:100%;padding:8px;box-sizing:border-box;margin-bottom:12px;font-size:14px;">
+            <option value="">그룹 불러오는 중...</option>
+        </select>
+        <div style="display:flex;gap:10px;">
+            <button type="button" onclick="sendGwansim()" class="btn" style="flex:1;">확인</button>
+            <button type="button" onclick="closeGroupModal()" class="btn" style="flex:1;background-color:#94a3b8;">취소</button>
+        </div>
+    </div>
+</div>
+
+<div id="sqlModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:3000;">
+    <div style="width:700px; height:710px; background:#fff; margin:80px auto; border-radius:12px; padding:17px; box-shadow:0 10px 30px rgba(0,0,0,0.2);">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding-top:0;margin-top:-8px;">
+            <h3 id="sql-title" style="margin:0;font-size:23px;line-height:3px;">
+                전략 SQL
+            </h3>
+
+            <div style="display:flex;align-items:center;gap:8px;">
+                <button
+                    type="button"
+                    onclick="goGoldenFromModal()"
+                    onmouseover="this.style.background='#f0f7ff'"
+                    onmouseout="this.style.background='#ffffff'"
+                    style="width:100px;height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:14px;font-weight:550;">
+                    🟡 Golden
+                </button>
+
+                <button
+                    onclick="closeSqlModal()"
+                    style="width:100px;height:38px;border:none;background:#94a3b8;color:#fff;border-radius:6px;cursor:pointer;font-size:20px;">
+                    닫기
+                </button>
+            </div>
+        </div>
+
+        <div id="sql-box" style="width:100%; height:620px; overflow:auto; margin-top:10px; padding:10px; font-size:13px; font-family:Consolas, monospace; white-space:pre; border:1px solid #e2e8f0; border-radius:8px; background:#fff;"></div>
+    </div>
+</div>
+
+<script src="/static/strategy/st_sql_map.js"></script>
+
+<script>
+const ST_KEY_NAME = "{{ st_id or 'st_macd' }}";
+let CURRENT_SQL = (typeof SQL_MAP !== "undefined" && SQL_MAP[ST_KEY_NAME]) ? SQL_MAP[ST_KEY_NAME] : "";
+let CURRENT_KEY = ST_KEY_NAME;
+
+async function openGroupModal() {
+    const selectedStocks = Array.from(document.querySelectorAll('.stock-item-checkbox:checked'))
+        .map(cb => cb.dataset.code);
+
+    if (selectedStocks.length === 0) {
+        alert("선택된 종목이 없습니다.");
+        return;
+    }
+
+    const selectEl = document.getElementById('groupSelect');
+    selectEl.innerHTML = '<option value="">그룹 불러오는 중...</option>';
+    document.getElementById('groupModal').style.display = 'flex';
+
+    try {
+        const res = await fetch("/gwansim/groups?with_stocks=false");
+        const data = await res.json();
+        const groups = Array.isArray(data.groups) ? data.groups : [];
+
+        if (groups.length === 0) {
+            selectEl.innerHTML = '<option value="">등록된 관심그룹이 없습니다.</option>';
+            return;
+        }
+
+        selectEl.innerHTML = groups.map(g => {
+            const gid = g.group_id ?? g.id ?? g[0];
+            const gname = g.group_name ?? g.name ?? g[1] ?? gid;
+            return `<option value="${gid}">${gname}</option>`;
+        }).join('');
+    } catch (err) {
+        selectEl.innerHTML = '<option value="">그룹 목록 조회 실패</option>';
+    }
+}
+
+function closeGroupModal() {
+    document.getElementById('groupModal').style.display = 'none';
+}
+
+async function sendGwansim() {
+    const selectEl = document.getElementById('groupSelect');
+    const groupId = selectEl.value;
+    const groupName = selectEl.options[selectEl.selectedIndex]?.text || "";
+    const selectedStocks = Array.from(document.querySelectorAll('.stock-item-checkbox:checked'))
+        .map(cb => cb.dataset.code);
+
+    if (!groupId) {
+        alert("추가할 관심그룹을 선택해주세요.");
+        return;
+    }
+
+    try {
+        let addedCount = 0;
+        for (const code of selectedStocks) {
+            const res = await fetch("/gwansim/stocks", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    group_id: Number(groupId),
+                    code: code
+                })
+            });
+            const data = await res.json();
+            if (data.success === true || data.status === 'success') {
+                addedCount++;
+            }
+        }
+
+        closeGroupModal();
+        alert(`'${groupName}' 그룹에 ${addedCount}개 종목 추가 완료! (중복 제외)`);
+    } catch (err) {
+        alert("서버 통신 실패");
+    }
+}
+
+function openSqlModal() {
+    const strategy = document.querySelector('.title-area h1')?.innerText || "전략";
+    document.getElementById('sql-title').innerText = `${strategy} SQL`;
+
+    let sql = (typeof SQL_MAP !== "undefined" && SQL_MAP[ST_KEY_NAME]) ? SQL_MAP[ST_KEY_NAME] : "";
+    CURRENT_SQL = sql;
+    CURRENT_KEY = ST_KEY_NAME;
+
+    if (typeof TABLE_MAP !== "undefined" && TABLE_MAP) {
+        for (const table in TABLE_MAP) {
+            if (sql.toUpperCase().includes(table.toUpperCase())) {
+                sql += "\n\n\n" + TABLE_MAP[table];
+            }
+        }
+    }
+
+    document.getElementById('sql-box').textContent = sql;
+    document.getElementById('sqlModal').style.display = 'block';
+
+    sessionStorage.setItem("golden_sql", CURRENT_SQL);
+    sessionStorage.setItem("golden_key", CURRENT_KEY);
+}
+
+function closeSqlModal() {
+    document.getElementById('sqlModal').style.display = 'none';
+}
+
+function goGoldenFromModal() {
+    sessionStorage.setItem("golden_sql", CURRENT_SQL);
+    sessionStorage.setItem("golden_key", CURRENT_KEY);
+    location.href = "/golden";
+}
+</script>

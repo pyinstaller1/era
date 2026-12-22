@@ -1,0 +1,16 @@
+﻿fastapi
+uvicorn[standard]
+jinja2
+python-multipart
+sqlalchemy
+psycopg2-binary
+requests
+pandas
+numpy
+openpyxl
+beautifulsoup4
+lxml
+finance-datareader==0.9.208
+
+
+

@@ -1,6 +1,7 @@
 import math
 import re
 import time
+from datetime import datetime
 from io import StringIO
 import pandas as pd
 import requests
@@ -132,15 +133,33 @@ def _parse_financial_table(code: str, freq_typ: str, headers: dict, encparam: st
     return parsed
 
 
-def _calc_growth(period_dict: dict, pairs: list):
-    keys = sorted(period_dict.keys())
-    for i in range(1, len(keys)):
-        curr_k, prev_k = keys[i], keys[i - 1]
+def _period_sort_key(period_str: str):
+    cleaned = str(period_str).replace("(E)", "").replace("(IFRS별도)", "").strip()
+    parts = cleaned.split("/")
+    try:
+        year = int(parts[0])
+        month = int(parts[1]) if len(parts) > 1 else 0
+        return (year, month, str(period_str))
+    except Exception:
+        return (9999, 99, str(period_str))
+
+
+def _calc_growth(period_dict: dict, pairs: list, offset: int = 1):
+    keys = sorted(period_dict.keys(), key=_period_sort_key)
+    for i in range(offset, len(keys)):
+        curr_k, prev_k = keys[i], keys[i - offset]
         for origin, target in pairs:
             curr_val = period_dict[curr_k].get(origin)
             prev_val = period_dict[prev_k].get(origin)
-            if curr_val is not None and prev_val is not None and prev_val > 0:
-                period_dict[curr_k][target] = round(((curr_val - prev_val) / prev_val) * 100, 2)
+            if curr_val is not None and prev_val is not None and prev_val != 0:
+                if prev_val > 0:
+                    growth = ((curr_val - prev_val) / prev_val) * 100
+                elif curr_val > 0:
+                    # 적자 -> 흑자 전환은 비율 폭주 방지를 위해 별도 처리하거나 None 처리
+                    growth = None
+                else:
+                    growth = None
+                period_dict[curr_k][target] = round(growth, 2) if growth is not None else None
             else:
                 period_dict[curr_k][target] = None
 
@@ -179,17 +198,28 @@ def set_naver_fin(code):
     dict_total = {
         "코드": code,
         "업종": sector,
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "분기": quarter_data,
         "연도": year_data,
     }
 
+    # 분기: QOQ(1분기 전) + YoY(4분기 전)
     _calc_growth(
         dict_total["분기"],
         [("매출", "매출QOQ"), ("영업이익", "영업이익QOQ"), ("자본", "자본QOQ"), ("EPS", "EPSQOQ")],
+        offset=1,
     )
+    _calc_growth(
+        dict_total["분기"],
+        [("매출", "매출YOY"), ("영업이익", "영업이익YOY"), ("자본", "자본YOY"), ("EPS", "EPSYOY")],
+        offset=4,
+    )
+
+    # 연도: YoY(1년 전)
     _calc_growth(
         dict_total["연도"],
         [("매출", "매출YOY"), ("영업이익", "영업이익YOY"), ("자본", "자본YOY"), ("EPS", "EPSYOY")],
+        offset=1,
     )
 
     insert_naver_fin(dict_total)

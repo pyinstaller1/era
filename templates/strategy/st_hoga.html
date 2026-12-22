@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ strategy_title or "호가창 대시보드" }}</title>
+
+    <script src="/static/chart.js"></script>
+    <script src="/static/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard-subset.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            background: #f8fafc;
+            font-family: 'Pretendard', sans-serif;
+            color: #111827;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .dashboard-layout {
+            display: flex;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .west-side {
+            width: 1430px;
+            flex-shrink: 0;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            border-right: 2px solid #e2e8f0;
+            background-color: #f8fafc;
+        }
+
+        .west-scroll-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 24px;
+        }
+
+        .st-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 12px;
+            padding: 5px 0;
+        }
+
+        .st-card {
+            background: #fff;
+            border: 1px solid #dbe2ea;
+            border-radius: 7px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .st-card:hover {
+            border-color: #2563eb;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.08);
+        }
+        .st-card.active-target {
+            border-color: #2563eb;
+            background-color: #f0f7ff;
+            outline: 2px solid #2563eb;
+        }
+
+        .card-head {
+            height: 25px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 5px;
+            border-bottom: 1px solid #edf1f5;
+            font-size: 15px;
+        }
+        .st-row {
+            position: relative;
+            display: flex;
+            align-items: stretch;
+            height: 16px;
+            margin: 0;
+            padding: 0;
+            line-height: 16px;
+            font-size: 11px;
+        }
+        .rem-cell {
+            position: relative;
+            flex: 1;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            padding-right: 1px;
+            background: #fff;
+        }
+        .price-cell {
+            width: 55px;
+            padding-right: 2px;
+            text-align: right;
+            letter-spacing: -0.5px;
+            background: #f8fafc;
+            line-height: 16px;
+            z-index: 2;
+            font-weight: 510;
+            font-variant-numeric: tabular-nums;
+        }
+        .bid-price { color: #ff2d55; }
+        .offer-price { color: #007aff; }
+        .rem-text {
+            position: relative;
+            z-index: 2;
+            color: #000;
+            font-size: 10px;
+            line-height: 16px;
+            margin-right: 0;
+            font-weight: 388;
+        }
+        .bar {
+            position: absolute;
+            right: 0;
+            top: 0.5px;
+            bottom: 0.5px;
+            margin: 0;
+            border: none;
+            opacity: 0.95;
+        }
+        .bid-bar { background: #ff5c78; }
+        .offer-bar { background: #5aa7ff; }
+        .mid-line { height: 1px; background: #dbe2ea; }
+        .loading-text {
+            font-size: 16px;
+            font-weight: bold;
+            color: #475569;
+            padding: 40px;
+            text-align: center;
+            width: 100%;
+            grid-column: 1 / -1;
+        }
+
+        #log-list { list-style: none; padding: 10px; margin: 0; }
+        #log-list li { border-bottom: 1px solid #333; padding: 4px 0; font-size: 13px; }
+    </style>
+</head>
+<body>
+
+<div class="dashboard-layout">
+
+    <div class="west-side">
+        {% include "strategy/st_top.html" %}
+
+        <div class="west-scroll-body" id="west-scroll-container">
+            <div class="st-grid" id="st-grid">
+                <div class="loading-text">데이터를 불러오는 중입니다... 🔄</div>
+            </div>
+        </div>
+    </div>
+
+    {% include "strategy/st_east.html" %}
+
+</div>
+
+<script>
+    let currentMode = "{{ mode if mode else 'buy' }}";
+    let selectedCode = '';
+    let selectedName = '';
+
+    let currentFilteredData = [];
+    let currentDisplayIndex = 0;
+    const PAGE_SIZE = 40;
+    let stAbortController = null;
+
+    document.addEventListener("DOMContentLoaded", function() {
+        loadData(currentMode);
+
+        const checkAll = document.getElementById('check-all-stocks');
+        if (checkAll) {
+            checkAll.addEventListener('change', function() {
+                const isChecked = this.checked;
+                document.querySelectorAll('.stock-item-checkbox').forEach(cb => {
+                    cb.checked = isChecked;
+                });
+            });
+        }
+
+        const westContainer = document.getElementById('west-scroll-container');
+        if (westContainer) {
+            westContainer.addEventListener('scroll', () => {
+                if ((westContainer.clientHeight + westContainer.scrollTop) >= westContainer.scrollHeight - 120) {
+                    renderNextChunk();
+                }
+            });
+        }
+    });
+
+    function loadData(mode) {
+        currentMode = mode;
+
+        const grid = document.getElementById('st-grid');
+        grid.innerHTML = '<div class="loading-text">데이터를 불러오는 중입니다... 🔄</div>';
+        const checkAll = document.getElementById('check-all-stocks');
+        if (checkAll) checkAll.checked = false;
+
+        if (stAbortController) { stAbortController.abort(); }
+        stAbortController = new AbortController();
+        const { signal } = stAbortController;
+
+        fetch(`/st_hoga_data?mode=${encodeURIComponent(mode)}`, { signal })
+            .then(res => {
+                if (!res.ok) throw new Error('서버 응답 오류');
+                return res.json();
+            })
+            .then(data => {
+                const list = data.list_data || [];
+
+                const countEl = document.getElementById('stock-count');
+                if (countEl) {
+                    countEl.innerText = `종목 수: ${list.length.toLocaleString()}`;
+                }
+
+                if (list.length === 0) {
+                    grid.innerHTML = '<div class="loading-text">포착된 종목이 없습니다. 📭</div>';
+                    return;
+                }
+
+                currentFilteredData = list;
+                currentDisplayIndex = 0;
+                grid.innerHTML = '';
+
+                renderNextChunk();
+            })
+            .catch(err => {
+                if (err.name === 'AbortError') return;
+                grid.innerHTML = '<div class="loading-text" style="color:#ef4444;">데이터를 불러오는 중 오류가 발생했습니다. ❌</div>';
+            });
+    }
+
+    function renderNextChunk() {
+        const grid = document.getElementById('st-grid');
+        const nextChunk = currentFilteredData.slice(
+            currentDisplayIndex,
+            currentDisplayIndex + PAGE_SIZE
+        );
+
+        if (nextChunk.length === 0) return;
+
+        const htmlBuffer = nextChunk.map((item, idx) => {
+            const globalCount = currentDisplayIndex + idx + 1;
+            return renderSt(item, globalCount);
+        });
+
+        currentDisplayIndex += nextChunk.length;
+        grid.insertAdjacentHTML('beforeend', htmlBuffer.join(''));
+    }
+
+    function renderSt(item, globalCount) {
+        const maxRem = Number(item.max_rem) || 1;
+        const safeCode = String(item.code || '');
+        const safeName = String(item.name || safeCode).replace(/'/g, "\\'");
+
+        let cardHtml = `
+        <div class="st-card" onclick="selectStockCard(this, '${safeCode}', '${safeName}')">
+            <div class="card-head">
+                <div style="display:flex; align-items:center; gap:5px; font-weight:700;">
+                    <input type="checkbox" class="stock-item-checkbox" data-code="${safeCode}" onclick="event.stopPropagation();">
+                    <span style="font-size:15px; font-weight:700;">${globalCount}.</span>
+                    <span>${item.name || safeCode}</span>
+                </div>
+            </div>
+        `;
+
+        for (let i = 10; i >= 1; i--) {
+            const rem = Number(item[`offer_rem${i}`] ?? 0);
+            const price = Number(item[`offer${i}`] ?? 0);
+            const widthRatio = Math.max(0, Math.min(100, (rem / maxRem) * 100));
+
+            cardHtml += `
+            <div class="st-row">
+                <div class="rem-cell">
+                    <div class="bar offer-bar" style="width:${widthRatio}%"></div>
+                    <span class="rem-text">${rem.toLocaleString()}</span>
+                </div>
+                <div class="price-cell offer-price" style="background-color: #f8fbff;">
+                    ${price.toLocaleString()}
+                </div>
+            </div>`;
+        }
+
+        cardHtml += `<div class="mid-line"></div>`;
+
+        for (let i = 1; i <= 10; i++) {
+            const rem = Number(item[`bid_rem${i}`] ?? 0);
+            const price = Number(item[`bid${i}`] ?? 0);
+            const widthRatio = Math.max(0, Math.min(100, (rem / maxRem) * 100));
+
+            cardHtml += `
+            <div class="st-row">
+                <div class="rem-cell">
+                    <div class="bar bid-bar" style="width:${widthRatio}%"></div>
+                    <span class="rem-text">${rem.toLocaleString()}</span>
+                </div>
+                <div class="price-cell bid-price" style="background-color: #fff8f9;">
+                    ${price.toLocaleString()}
+                </div>
+            </div>`;
+        }
+
+        cardHtml += `</div>`;
+        return cardHtml;
+    }
+
+    function startHogaWindow(url) {
+        const newWin = window.open("", "_blank", "width=600,height=600");
+        if (!newWin) return;
+        newWin.document.write(`<html><body style="background:#1e1e1e; color:#e0e0e0; padding:15px;"><div style="display:flex; justify-content:space-between;"><h3 style="color:#fff; margin:0;">📊 수집 로그</h3><button id="stopBtn" style="background:#ef4444; color:white; border:none; padding:5px 10px; cursor:pointer;">🛑 중지</button></div><ul id="log-list" style="list-style:none; padding:0; margin-top:15px;"></ul></body></html>`);
+        newWin.document.getElementById('stopBtn').onclick = () => { stopHoga(); };
+        fetch(url).then(response => {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            const logList = newWin.document.getElementById('log-list');
+            function read() {
+                if (newWin.closed) { reader.cancel(); return; }
+                reader.read().then(({ done, value }) => {
+                    if (done) return;
+                    const chunk = decoder.decode(value, { stream: true });
+                    chunk.split('\n').forEach(line => {
+                        const clean = line.replace(/^data: /, '').trim();
+                        if (clean) {
+                            const li = newWin.document.createElement('li');
+                            li.textContent = clean;
+                            if (clean.includes('✅')) li.style.color = '#81c784';
+                            if (clean.includes('❌')) li.style.color = '#e57373';
+                            logList.prepend(li);
+                        }
+                    });
+                    read();
+                });
+            }
+            read();
+        });
+    }
+
+    function stopHoga() {
+        fetch("/hoga/stop", { method: 'POST' }).catch(() => {});
+    }
+</script>
+</body>
+</html>

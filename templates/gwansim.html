@@ -1,0 +1,378 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>관심종목 편집</title>
+    <script src="/static/Sortable.min.js"></script>
+    <style>
+        :root { --header-navy: #1a2a3a; --group-bg: #4a90e2; }
+        body { font-family: 'Pretendard', sans-serif; background-color: #f8f9fa; margin: 0; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        
+        /* 제목과 메인 메뉴 버튼을 같은 줄 좌우 끝으로 정렬 */
+        header { 
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--header-navy); 
+            margin-bottom: 20px; 
+            padding-bottom: 10px; 
+        }
+        h1 { font-size: 24px; color: var(--header-navy); margin: 0; }
+        
+        /* 그룹 아이템 스타일 수정 */
+        .group-item { background-color: var(--group-bg); border-radius: 6px; margin-bottom: 5px; overflow: visible; box-shadow: 0 1px 3px rgba(0,0,0,0.1); cursor: grab; }
+        .group-item:active { cursor: grabbing; }
+
+        .group-header { padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; color: white; transition: background-color 0.2s ease; }
+        .group-header:hover, .group-item:active .group-header { background-color: #3a82d6; border-radius: 6px 6px 0 0; }
+        #group-container details:not([open]) .group-header:hover { border-radius: 6px; }
+
+        /* 종목 리스트와 입력창은 드래그에서 제외하기 위한 설정 */
+        .stock-list, .add-stock-area { cursor: default; }
+
+        .stock-list { background-color: #fff; margin: 0; padding: 0; list-style: none; min-height: 20px; }
+        .stock-item { display:flex; justify-content:space-between; align-items: center; padding:10px 15px; border-bottom:1px solid #eee; background:#fff; font-size:14px; cursor: grab; transition: background-color 0.15s ease; }
+        .stock-item:active { cursor: grabbing; }
+        .stock-item:hover, .stock-item:active { background-color: #f1f7fe; }    
+        .add-stock-area { padding: 8px 15px; background-color: #f1f3f5; display: flex; align-items: center; gap: 8px; position: relative; }
+        .stock-input-sm { width: 150px; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px; outline: none; }
+        .btn-add-stock { padding: 6px 14px; background-color: var(--header-navy); color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: background-color 0.15s ease; }
+        .btn-add-stock:hover { background-color: #2a3e54; }
+
+        .btn-stock-del { background: #f8f9fa; color: #ff4d4f; border: 1px solid #ff4d4f; border-radius: 3px; padding: 3px 8px; cursor: pointer; font-size: 11px; margin-left: 10px; }
+        .search-layer { position: absolute; top: 37px; left: 15px; width: 500px; background: white; border: 1px solid #ccc; border-radius: 0 0 4px 4px; max-height: 300px; overflow-y: auto; display: none; z-index: 9999; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+                
+        .search-item { border-bottom: 1px solid #eee; background: #fff; font-size: 13px; transition: background-color 0.1s ease; }
+        .search-item:hover { background-color: #f1f7fe; }
+               
+        .btn-group-del { background: #357abd; color: #fff; border: 1px solid #2a5a8a; border-radius: 4px; padding: 4px 10px; cursor: pointer; font-size: 12px; font-weight: bold; margin-left: 10px; transition: 0.2s; box-shadow: inset 0 1px 0 rgba(255,255,255,0.2); }
+        .btn-group-del:hover { background: #ff4d4f; border-color: #d32f2f; }
+        .btn-group-add { background: #2a5a8a; color: white; border: none; border-radius: 4px; padding: 8px 15px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .btn-group-add:hover { background: #357abd; }
+
+        /* 요약 영역 내부 레이아웃 */
+        .group-header-content { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>⭐ 관심종목 편집</h1>
+        <button type="button" onclick="location.href='/index'"
+                style="background: #ffffff; border: 1px solid #b0c4de; color: #555555; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; text-align: center; transition: 0.2s; margin-bottom: 0;"
+                onmouseover="this.style.backgroundColor='#fcfcff'; this.style.borderColor='#4a90e2';"
+                onmouseout="this.style.backgroundColor='#ffffff'; this.style.borderColor='#b0c4de';">
+            ← 메인 메뉴
+        </button>
+    </header>
+                               
+    <div id="group-container">
+        {% for group in groups %}
+        <div class="group-item" data-id="{{ group.id }}">
+            <details id="details-{{ group.id }}">
+                <summary class="group-header">
+                    <span>{{ group.name }} ({{ group.count }})</span>
+                    <button type="button" class="btn-group-del" onclick="event.stopPropagation(); deleteGroup('{{ group.id }}', '{{ group.name }}')">삭제</button>  
+                </summary>
+                
+                <ul class="stock-list" data-group-id="{{ group.id }}">
+                    {% if group.stocks %}
+                        {% for stock in group.stocks %}
+                        <li class="stock-item" data-shcode="{{ stock.shcode }}">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <strong style="color: #1a2a3a; width: 105px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ stock.hname }}</strong> 
+                                <small style="color:#888; width: 50px; display: inline-block;">{{ stock.shcode }}</small>
+                            </div>
+                            <div style="text-align:right; display: flex; align-items: center;">
+                                <span style="margin-right:10px;">{{ stock.price }}원</span>
+                                <span style="color:{% if '-' in stock.rate %}#0056b3{% else %}#d60000{% endif %}; font-weight:bold; width: 60px; display: inline-block;">
+                                    {{ stock.rate }}
+                                </span>
+                                <button type="button" class="btn-stock-del" onclick="deleteStock(this, '{{ group.id }}', '{{ stock.shcode }}')">삭제</button>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    {% else %}
+                        <li class="empty-msg" style="text-align:center; padding:15px; color:#999; font-size:12px; background:#fff;">등록된 종목이 없습니다.</li>
+                    {% endif %}
+                </ul>
+
+                <div class="add-stock-area">
+                    <input type="search" class="stock-input-sm" placeholder="종목명/코드" 
+                           id="input-{{ group.id }}" data-selected-code=""
+                           onfocus="showSearch(this, '{{ group.id }}')" 
+                           oninput="filterSearch(this, '{{ group.id }}')" 
+                           onsearch="clearInput(this, '{{ group.id }}')"
+                           onkeydown="if(event.key==='Enter') addStock('{{ group.id }}')"
+                           autocomplete="off">
+
+                    <button class="btn-add-stock" onclick="addStock('{{ group.id }}')">추가</button>
+                    <div id="layer-{{ group.id }}" class="search-layer"></div>
+                </div>
+            </details>
+        </div>
+        {% endfor %}
+
+        <div style="margin-top: 15px; padding: 10px; border-top: 1px solid #eee;">
+            <button id="btn-show-add-group" onclick="toggleAddGroup(true)" 
+                    onmouseover="this.style.background='#e2eefc'; this.style.borderColor='#3a82d6'; this.style.color='#3a82d6';"
+                    onmouseout="this.style.background='#f0f4f8'; this.style.borderColor='#4a90e2'; this.style.color='#4a90e2';"
+                    style="background: #f0f4f8; border: 1px dashed #4a90e2; color: #4a90e2; padding: 6px 15px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; width: 100%; transition: all 0.15s;">
+                + 새 그룹 추가
+            </button>
+            <div id="group-add-input-area" style="display: none; gap: 8px; align-items: center;">
+                <input type="text" id="newGroupName" placeholder="그룹 이름"
+                       onkeydown="if(event.key==='Enter') addGroup()"
+                       style="width: 20%; padding: 8px; border: 1px solid #4a90e2; border-radius: 4px; font-size: 13px;">
+                <button onclick="addGroup()"
+                        onmouseover="this.style.background='#3a82d6';"
+                        onmouseout="this.style.background='#4a90e2';"
+                        style="background: #4a90e2; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold;">
+                    확인
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script id="kospi-list-data" type="application/json">{{ list_kospi | tojson }}</script>
+
+<script>
+    const kospiListEl = document.getElementById('kospi-list-data');
+    const allStocks = (kospiListEl ? JSON.parse(kospiListEl.textContent) : []).map(s => ({
+        shcode: s.code,
+        hname: s.name,
+        price: s.price,
+        cap: s.cap,
+        rate: s.rate
+    }));
+
+    new Sortable(document.getElementById('group-container'), {
+        animation: 150,
+        filter: '.stock-list, .add-stock-area', 
+        preventOnFilter: false,
+        onEnd: async function() {
+            const items = document.querySelectorAll('#group-container .group-item');
+            const groupIds = Array.from(items).map(item => item.dataset.id);
+            try {
+                await fetch('/gwansim/groups/order', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ group_ids: groupIds })
+                });
+            } catch (e) { console.error("네트워크 오류 발생:", e); }
+        }
+    });
+
+    document.querySelectorAll('.stock-list').forEach(el => {
+        new Sortable(el, {
+            animation: 150,
+            draggable: '.stock-item',
+            onEnd: async function(evt) {
+                const groupId = evt.from.dataset.groupId;
+                const items = evt.from.querySelectorAll('.stock-item');
+                const shcodes = Array.from(items).map(item => item.dataset.shcode);
+                await fetch('/gwansim/stocks/order', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ group_id: groupId, shcodes: shcodes })
+                });
+            }
+        });
+    });
+
+    function updateGroupCount(gid, delta) {
+        const countSpan = document.querySelector(`#details-${gid} summary span`);
+        if (countSpan) {
+            countSpan.textContent = countSpan.textContent.replace(/\((\d+)\)/, (_, n) => {
+                const next = Math.max(0, Number(n) + delta);
+                return `(${next})`;
+            });
+        }
+    }
+
+    function deleteStock(btnEl, gid, shcode) {
+        fetch(`/gwansim/groups/${gid}/stocks/${shcode}`, { method: 'DELETE' })
+            .then(response => response.json())
+            .then(data => {
+                if (!data.success) {
+                    alert(data.message || '종목 삭제에 실패했습니다.');
+                    return;
+                }
+
+                const li = btnEl ? btnEl.closest('.stock-item') : null;
+                const stockList = document.querySelector(`.stock-list[data-group-id="${gid}"]`);
+                if (li) li.remove();
+
+                if (stockList && stockList.querySelectorAll('.stock-item').length === 0) {
+                    stockList.innerHTML = '<li class="empty-msg" style="text-align:center; padding:15px; color:#999; font-size:12px; background:#fff;">등록된 종목이 없습니다.</li>';
+                }
+
+                updateGroupCount(gid, -1);
+            })
+            .catch(err => console.error('종목 삭제 오류:', err));
+    }
+
+    function addGroup() {
+        const name = document.getElementById('newGroupName').value.trim();
+        if (!name) { alert('그룹 이름을 입력해주세요.'); return; }
+        fetch('/gwansim/groups', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ group_name: name })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.success) location.reload();
+        });
+    }
+
+    function toggleAddGroup(show) {
+        document.getElementById('btn-show-add-group').style.display = show ? 'none' : 'block';
+        document.getElementById('group-add-input-area').style.display = show ? 'flex' : 'none';
+        if(show) document.getElementById('newGroupName').focus();
+    }
+
+    function addStock(gid) {
+        const input = document.getElementById('input-' + gid);
+        const code = input.dataset.selectedCode;
+        const name = input.value.trim();
+        if (!code || !name) { alert('종목을 선택해주세요.'); return; }
+
+        fetch('/gwansim/stocks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code, name: name, group_id: gid })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (!data.success) {
+                alert(data.message || '종목 추가에 실패했습니다.');
+                return;
+            }
+
+            const stockMeta = allStocks.find(s => String(s.shcode) === String(code)) || {};
+            const priceText = stockMeta.price ?? '-';
+            const rateText = stockMeta.rate ?? '0.00%';
+            const rateColor = String(rateText).includes('-') ? '#0056b3' : '#d60000';
+
+            const stockList = document.querySelector(`.stock-list[data-group-id="${gid}"]`);
+            if (stockList) {
+                const emptyMsg = stockList.querySelector('.empty-msg');
+                if (emptyMsg) emptyMsg.remove();
+
+                const li = document.createElement('li');
+                li.className = 'stock-item';
+                li.dataset.shcode = code;
+                li.innerHTML = `
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <strong style="color: #1a2a3a; width: 105px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${name}</strong>
+                        <small style="color:#888; width: 50px; display: inline-block;">${code}</small>
+                    </div>
+                    <div style="text-align:right; display: flex; align-items: center;">
+                        <span style="margin-right:10px;">${priceText}원</span>
+                        <span style="color:${rateColor}; font-weight:bold; width: 60px; display: inline-block;">
+                            ${rateText}
+                        </span>
+                        <button type="button" class="btn-stock-del" onclick="deleteStock(this, '${gid}', '${code}')">삭제</button>
+                    </div>
+                `;
+                stockList.appendChild(li);
+            }
+
+            updateGroupCount(gid, 1);
+
+            input.value = '';
+            input.dataset.selectedCode = '';
+            input.focus();
+        })
+        .catch(err => console.error('종목 추가 오류:', err));
+    }
+
+    function showSearch(input, gid) {
+        input.focus();
+        if (input.value === "") {
+            renderItems(allStocks.slice(0, 15), gid);
+        } else {
+            filterSearch(input, gid);
+            return;
+        }
+        const layer = document.getElementById('layer-' + gid);
+        const rect = input.getBoundingClientRect();
+        if (window.innerHeight - rect.bottom < 320) {
+            layer.style.top = 'auto';
+            layer.style.bottom = '37px';
+        } else {
+            layer.style.bottom = 'auto';
+            layer.style.top = '37px';
+        }        
+    }
+                               
+    function filterSearch(input, gid) {
+        const val = input.value.toLowerCase();
+        const filtered = allStocks.filter(s => s.hname.toLowerCase().includes(val) || s.shcode.includes(val)).slice(0, 15);
+        renderItems(filtered, gid);
+        const layer = document.getElementById('layer-' + gid);
+        const rect = input.getBoundingClientRect();
+        if (window.innerHeight - rect.bottom < 320) {
+            layer.style.top = 'auto';
+            layer.style.bottom = '38px';
+        } else {
+            layer.style.bottom = 'auto';
+            layer.style.top = '37px';
+        }
+    }
+
+    function renderItems(data, gid) {
+        const layer = document.getElementById('layer-' + gid);
+        if (data.length === 0) { layer.style.display = 'none'; return; }
+        layer.innerHTML = data.map(s => `
+            <div class="search-item" onclick="selectItem('${s.hname}', '${s.shcode}', '${gid}')" style="display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; cursor: pointer;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <strong style="color: #1a2a3a; width: 105px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${s.hname}</strong>
+                    <small style="color: #888; width: 50px; display: inline-block;">${s.shcode}</small>
+                </div>
+                <div style="display: flex; align-items: center; gap: 15px; text-align: right;">
+                    <span style="color: #1a2a3a; font-weight: 500;">${s.price}원</span>
+                    <span style="color:#666; font-weight:500; width:90px; font-size:11px; display:inline-block;">${s.cap}억</span>
+                </div>
+            </div>
+        `).join('');
+        layer.style.display = 'block';
+    }
+
+    function clearInput(input, gid) {
+        if (input.value === "") {
+            input.dataset.selectedCode = "";
+            renderItems(allStocks.slice(0, 15), gid);
+            input.focus();
+            document.getElementById('layer-' + gid).style.display = 'block';
+        }
+    }
+                               
+    function selectItem(name, code, gid) {
+        const input = document.getElementById('input-' + gid);
+        input.value = name;
+        input.dataset.selectedCode = code;
+        document.getElementById('layer-' + gid).style.display = 'none';
+    }
+
+    function deleteGroup(groupId, groupName) {
+        if (!confirm(`'${groupName}' 그룹을 삭제하시겠습니까?\n그룹 내 모든 종목도 함께 삭제됩니다.`)) return;
+        fetch(`/gwansim/groups/${groupId}`, { method: 'DELETE' })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) location.reload();
+            });
+    }   
+                       
+    document.addEventListener('click', e => {
+        if (!e.target.classList.contains('stock-input-sm')) {
+            document.querySelectorAll('.search-layer').forEach(l => l.style.display = 'none');
+        }
+    });
+</script>
+</body>
+</html>

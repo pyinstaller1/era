@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ strategy_title or "거래량 전략" }}</title>
+
+    <script src="/static/chart.js"></script>
+    <script src="/static/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard-subset.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        body {
+            margin: 0;
+            background: #f8fafc;
+            font-family: 'Pretendard', sans-serif;
+            color: #111827;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .dashboard-layout {
+            display: flex;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .west-side {
+            width: 1430px;
+            flex-shrink: 0;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            border-right: 2px solid #e2e8f0;
+            background-color: #f8fafc;
+        }
+
+        .west-scroll-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 24px;
+        }
+
+        .st-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+        }
+
+        .st-card {
+            background: #fff;
+            border: 1px solid #dbe2ea;
+            border-radius: 7px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .st-card:hover {
+            border-color: #2563eb;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.08);
+        }
+        .st-card.active-target {
+            border-color: #2563eb;
+            background-color: #f0f7ff;
+            outline: 2px solid #2563eb;
+        }
+
+        .card-head {
+            height: 25px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 5px;
+            border-bottom: 1px solid #edf1f5;
+            font-size: 15px;
+        }
+        .loading-text {
+            font-size: 16px;
+            font-weight: bold;
+            color: #475569;
+            padding: 40px;
+            text-align: center;
+            width: 100%;
+            grid-column: span 4;
+        }
+
+        #log-list { list-style: none; padding: 10px; margin: 0; }
+        #log-list li { border-bottom: 1px solid #333; padding: 4px 0; font-size: 13px; }
+    </style>
+</head>
+<body>
+
+<div class="dashboard-layout">
+
+    <div class="west-side">
+        {% include "strategy/st_top.html" %}
+
+        <div class="west-scroll-body" id="west-scroll-container">
+            <div class="st-grid" id="st-grid">
+                <div class="loading-text">데이터를 불러오는 중입니다... 🔄</div>
+            </div>
+        </div>
+    </div>
+
+    {% include "strategy/st_east.html" %}
+
+</div>
+
+<script>
+    const STRATEGY_SLUG = "vol";
+    let currentMode = "{{ mode if mode else 'buy' }}";
+    let selectedCode = '';
+    let selectedName = '';
+
+    let list_data = [];
+    let currentFilteredData = [];
+    let json_ilbong = {};
+
+    let currentDisplayIndex = 0;
+    const PAGE_SIZE = 40;
+    let stAbortController = null;
+
+    document.addEventListener("DOMContentLoaded", function() {
+        loadData(currentMode);
+
+        const checkAll = document.getElementById('check-all-stocks');
+        if (checkAll) {
+            checkAll.addEventListener('change', function() {
+                const isChecked = this.checked;
+                document.querySelectorAll('.stock-item-checkbox').forEach(cb => {
+                    cb.checked = isChecked;
+                });
+            });
+        }
+
+        const westContainer = document.getElementById('west-scroll-container');
+        let scrollTimer = null;
+        if (westContainer) {
+            westContainer.addEventListener('scroll', () => {
+                if (!scrollTimer) {
+                    scrollTimer = setTimeout(() => {
+                        drawVisibleCharts();
+
+                        if ((westContainer.clientHeight + westContainer.scrollTop) >= westContainer.scrollHeight - 300) {
+                            renderNextChunk();
+                        }
+
+                        scrollTimer = null;
+                    }, 200);
+                }
+            });
+        }
+    });
+
+    function loadData(mode) {
+        currentMode = mode;
+        const grid = document.getElementById('st-grid');
+        grid.innerHTML = '<div class="loading-text">데이터를 불러오는 중입니다... 🔄</div>';
+        const checkAll = document.getElementById('check-all-stocks');
+        if (checkAll) checkAll.checked = false;
+
+        if (stAbortController) { stAbortController.abort(); }
+        stAbortController = new AbortController();
+        const { signal } = stAbortController;
+
+        fetch(`/st_${STRATEGY_SLUG}_data?mode=${encodeURIComponent(mode)}`, { signal })
+            .then(res => {
+                if (!res.ok) throw new Error('서버 응답 오류');
+                return res.json();
+            })
+            .then(data => {
+                if (!data || !data.list_data) {
+                    throw new Error("데이터 구조가 올바르지 않습니다.");
+                }
+
+                list_data = data.list_data;
+                json_ilbong = data.json_ilbong || {};
+
+                const countEl = document.getElementById('stock-count');
+                if (countEl) {
+                    countEl.innerHTML = '         종목 수: ' + list_data.length.toLocaleString();
+                }
+
+                if (list_data.length === 0) {
+                    grid.innerHTML = '<div class="loading-text">포착된 종목이 없습니다. 📭</div>';
+                    return;
+                }
+
+                currentFilteredData = list_data;
+                currentDisplayIndex = 0;
+                grid.innerHTML = '';
+                renderNextChunk();
+            })
+            .catch(err => {
+                console.error("FETCH ERROR:", err);
+                if (err.name === 'AbortError') return;
+                grid.innerHTML = `<div class="loading-text" style="color:#ef4444;">오류 발생: ${err.message} ❌</div>`;
+            });
+    }
+
+    function renderNextChunk() {
+        const grid = document.getElementById('st-grid');
+        const nextChunk = currentFilteredData.slice(
+            currentDisplayIndex,
+            currentDisplayIndex + PAGE_SIZE
+        );
+
+        if (nextChunk.length === 0) return;
+
+        const htmlBuffer = nextChunk.map((item, idx) => {
+            const globalCount = currentDisplayIndex + idx + 1;
+            return renderSt(item, globalCount);
+        });
+
+        currentDisplayIndex += nextChunk.length;
+        grid.insertAdjacentHTML('beforeend', htmlBuffer.join(''));
+
+        requestAnimationFrame(drawVisibleCharts);
+    }
+
+    function renderSt(item, globalCount) {
+        const safeCode = String(item.code || '');
+        const safeName = String(item.name || safeCode).replace(/'/g, "\\'");
+
+        return `
+        <div class="st-card" onclick="selectStockCard(this, '${safeCode}', '${safeName}')">
+            <div class="card-head">
+                <div style="display:flex; align-items:center; gap:5px; font-weight:700;">
+                    <input type="checkbox" class="stock-item-checkbox" data-code="${safeCode}" onclick="event.stopPropagation();">
+                    <span style="font-size:15px; font-weight:700;">${globalCount}.</span>
+                    <span>${item.name || safeCode}</span>
+                </div>
+            </div>
+            <div class="stock-box" id="stock-${safeCode}" style="height:120px;"></div>
+        </div>
+        `;
+    }
+
+    async function drawVisibleCharts() {
+        const boxes = document.querySelectorAll('.stock-box');
+        const viewportHeight = window.innerHeight;
+        const neededCodes = new Set();
+
+        for (const el of boxes) {
+            if (el.dataset.done === "1") continue;
+
+            const rect = el.getBoundingClientRect();
+            if (rect.top < viewportHeight * 1.5 && rect.bottom > 0) {
+                const code = el.id.replace('stock-', '');
+                if (!json_ilbong[code]) {
+                    neededCodes.add(code);
+                } else {
+                    renderChart(el, code);
+                }
+            }
+        }
+
+        const nextBatch = currentFilteredData.slice(currentDisplayIndex, currentDisplayIndex + 50);
+        nextBatch.forEach(item => {
+            if (!json_ilbong[item.code]) {
+                neededCodes.add(item.code);
+            }
+        });
+
+        if (neededCodes.size > 0 && !window.isFetching) {
+            window.isFetching = true;
+            const batch = Array.from(neededCodes).slice(0, 50);
+
+            try {
+                const response = await fetch(`/st_${STRATEGY_SLUG}_data?codes=${encodeURIComponent(batch.join(','))}`);
+                const newData = await response.json();
+
+                Object.assign(json_ilbong, newData);
+
+                batch.forEach(code => {
+                    const el = document.getElementById(`stock-${code}`);
+                    if (el && el.dataset.done !== "1") renderChart(el, code);
+                });
+            } catch (err) {
+                console.error("데이터 로딩 실패:", err);
+            } finally {
+                window.isFetching = false;
+            }
+        }
+    }
+
+    function renderChart(el, code) {
+        const data = json_ilbong[code];
+        if (!data || !data.date || !data.date.length) return;
+
+        el.dataset.done = "1";
+        el.innerHTML = '';
+
+        try {
+            const chart = LightweightCharts.createChart(el, {
+                width: el.clientWidth,
+                height: 120,
+                layout: { background: { type: 'Solid', color: '#fff' }, attributionLogo: false },
+                grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+                crosshair: {
+                    mode: LightweightCharts.CrosshairMode.Normal,
+                    vertLine: {
+                        visible: true,
+                        width: 1,
+                        style: LightweightCharts.LineStyle.Dotted,
+                        labelVisible: false
+                    },
+                    horzLine: {
+                        visible: false
+                    }
+                },
+                timeScale: {
+                    visible: true,
+                    timeVisible: true,
+                    secondsVisible: false,
+                    rightOffset: 0,
+                    fixRightEdge: true
+                },
+                rightPriceScale: {
+                    visible: false,
+                    scaleMargins: { top: 0, bottom: 0 },
+                    entireTextOnly: false
+                }
+            });
+
+            const volumeScale = chart.priceScale('volume');
+            volumeScale.applyOptions({
+                scaleMargins: {
+                    top: 0.3,
+                    bottom: 0
+                }
+            });
+
+            const validVols = (data.volume || []).filter(v => typeof v === 'number' && !Number.isNaN(v));
+            const maxVol = validVols.length ? Math.max(...validVols) : 1;
+
+            const volume = chart.addSeries(LightweightCharts.HistogramSeries, {
+                priceScaleId: 'volume',
+                priceFormat: { type: 'volume' },
+                priceLineVisible: false,
+                lastValueVisible: false,
+                base: 0,
+                autoscaleInfoProvider: () => ({
+                    priceRange: {
+                        minValue: 0,
+                        maxValue: (maxVol || 1) * 3
+                    }
+                })
+            });
+
+            volume.priceScale().applyOptions({
+                scaleMargins: {
+                    top: 0.3,
+                    bottom: 0
+                }
+            });
+
+            const ma20 = chart.addSeries(LightweightCharts.LineSeries, {
+                priceScaleId: 'right',
+                color: '#9C27B0',
+                lineWidth: 1,
+                priceLineVisible: false,
+                lastValueVisible: false,
+                crosshairMarkerVisible: false
+            });
+
+            const candle = chart.addSeries(LightweightCharts.CandlestickSeries, {
+                priceScaleId: 'right',
+                upColor: '#ef4444', downColor: '#2563eb',
+                borderUpColor: '#ef4444', borderDownColor: '#2563eb',
+                wickUpColor: '#ef4444', wickDownColor: '#2563eb',
+                priceLineVisible: false, lastValueVisible: false
+            });
+
+            const MAX_COUNT = 60;
+            const candleData = [];
+            const ma20Data = [];
+            const volumeData = [];
+            const startIndex = Math.max(0, data.date.length - MAX_COUNT);
+            const actualDataCount = data.date.length - startIndex;
+            const startPad = MAX_COUNT - actualDataCount;
+
+            for (let i = 0; i < startPad; i++) {
+                const d = new Date(2000, 0, i + 1);
+                const time =
+                    d.getFullYear() + "-" +
+                    String(d.getMonth() + 1).padStart(2, "0") + "-" +
+                    String(d.getDate()).padStart(2, "0");
+
+                ma20Data.push({ time, value: null });
+                volumeData.push({ time, value: null });
+            }
+
+            for (let i = startIndex; i < data.date.length; i++) {
+                const rawDate = String(data.date[i] || "");
+                const time = rawDate.slice(0, 4) + '-' + rawDate.slice(4, 6) + '-' + rawDate.slice(6, 8);
+                candleData.push({
+                    time,
+                    open: data.open?.[i],
+                    high: data.high?.[i],
+                    low: data.low?.[i],
+                    close: data.close?.[i]
+                });
+                ma20Data.push({ time, value: data.ma20?.[i] });
+                volumeData.push({
+                    time,
+                    value: data.volume?.[i] ?? 0,
+                    color: (data.close?.[i] ?? 0) >= (data.open?.[i] ?? 0) ? '#ef4444' : '#2563eb'
+                });
+            }
+
+            volume.setData(volumeData);
+            ma20.setData(ma20Data);
+            candle.setData(candleData.filter(x => x.open != null));
+
+            chart.timeScale().fitContent();
+        } catch (err) {
+            console.error("차트 로드 실패:", code, err);
+            el.dataset.done = "";
+        }
+    }
+</script>
+</body>
+</html>

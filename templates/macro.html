@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>매크로 대시보드 (4단)</title>
+  <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --border: #dce3ec;
+      --text: #0f172a;
+      --muted: #64748b;
+      --price-axis-w: 50px;
+      --accent-kr: #0284c7;
+      --accent-us: #2563eb;
+      --accent-diff: #d97706;
+      --accent-shy: #0f766e;
+      --accent-jp: #7c3aed;
+      --accent-krw: #0369a1;
+      --accent-dxy: #4f46e5;
+      --accent-usdjpy: #9333ea;
+      --accent-jpykrw: #c026d3;
+      --accent-deposit: #0891b2;
+      --accent-credit: #e11d48;
+      --accent-liq: #0d9488;
+      --accent-vkospi: #ea580c;
+      --accent-vix: #dc2626;
+      --accent-wti: #334155;
+      --accent-copper: #b45309;
+      --accent-gold: #ca8a04;
+      --accent-btc: #f97316;
+      --accent-re: #4d7c0f;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 10px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+    }
+
+    .wrap {
+      max-width: 1680px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      align-items: start;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    @media (max-width: 1360px) {
+      .wrap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 768px) {
+      .wrap { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+
+    .card-header { margin-bottom: 4px; }
+
+    .title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .title-row h1 {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .title-row .value {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--accent-kr);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .card[data-key="US_RATE"] .title-row .value { color: var(--accent-us); }
+    .card[data-key="RATE_SPREAD"] .title-row .value { color: var(--accent-diff); }
+    .card[data-key="SHY"] .title-row .value { color: var(--accent-shy); }
+    .card[data-key="JP_RATE"] .title-row .value { color: var(--accent-jp); }
+    .card[data-key="USDKRW"] .title-row .value { color: var(--accent-krw); }
+    .card[data-key="DXY"] .title-row .value { color: var(--accent-dxy); }
+    .card[data-key="USDJPY"] .title-row .value { color: var(--accent-usdjpy); }
+    .card[data-key="JPYKRW"] .title-row .value { color: var(--accent-jpykrw); }
+    .card[data-key="DEPOSIT"] .title-row .value { color: var(--accent-deposit); }
+    .card[data-key="CREDIT"] .title-row .value { color: var(--accent-credit); }
+    .card[data-key="LIQUIDITY"] .title-row .value { color: var(--accent-liq); }
+    .card[data-key="VKOSPI"] .title-row .value { color: var(--accent-vkospi); }
+    .card[data-key="VIX"] .title-row .value { color: var(--accent-vix); }
+    .card[data-key="WTI"] .title-row .value { color: var(--accent-wti); }
+    .card[data-key="COPPER"] .title-row .value { color: var(--accent-copper); }
+    .card[data-key="GOLD"] .title-row .value { color: var(--accent-gold); }
+    .card[data-key="BTC"] .title-row .value { color: var(--accent-btc); }
+    .card[data-key="REAL_ESTATE"] .title-row .value { color: var(--accent-re); }
+
+    .hover-meta {
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      min-height: 14px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .chart-box {
+      position: relative;
+      width: 100%;
+      height: 110px;
+    }
+
+    .chart-canvas { width: 100%; height: 100%; }
+
+    .vgrid-overlay {
+      position: absolute;
+      inset: 0 var(--price-axis-w) 22px 0;
+      pointer-events: none;
+      background-image: repeating-linear-gradient(
+        to right,
+        rgba(100, 116, 139, 0.22) 0,
+        rgba(100, 116, 139, 0.22) 1px,
+        transparent 1px,
+        transparent 14px
+      );
+      mask-image: repeating-linear-gradient(
+        to bottom,
+        #000 0,
+        #000 2px,
+        transparent 2px,
+        transparent 5px
+      );
+      -webkit-mask-image: repeating-linear-gradient(
+        to bottom,
+        #000 0,
+        #000 2px,
+        transparent 2px,
+        transparent 5px
+      );
+    }
+
+    .table-card {
+      max-width: 1680px;
+      margin: 10px auto 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+
+    .table-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .table-head h2 { margin: 0; font-size: 13px; font-weight: 700; }
+
+    .table-summary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    .macro-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .macro-table th,
+    .macro-table td {
+      padding: 6px 8px;
+      border-bottom: 1px solid #eef2f6;
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    .macro-table th {
+      color: var(--muted);
+      font-weight: 600;
+      background: #f8fafc;
+    }
+
+    .macro-table th.num, .macro-table td.num { text-align: right; }
+    .macro-table th.center, .macro-table td.center { text-align: center; }
+
+    .macro-table td.empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 14px;
+    }
+
+    .delta-up { color: #dc2626; font-weight: 600; }
+    .delta-down { color: #2563eb; font-weight: 600; }
+
+    .kospi-cell {
+      display: inline-grid;
+      grid-template-columns: 60px 44px;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .badge-vgood,
+    .badge-good,
+    .badge-mid,
+    .badge-bad,
+    .badge-vbad,
+    .badge-excl {
+      display: inline-block;
+      width: 60px;
+      text-align: center;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .table-summary .badge-vgood,
+    .table-summary .badge-good,
+    .table-summary .badge-mid,
+    .table-summary .badge-bad,
+    .table-summary .badge-vbad,
+    .table-summary .badge-excl {
+      width: auto;
+      min-width: 52px;
+      padding: 2px 8px;
+    }
+
+    .badge-vgood { color: #14532d; background: #bbf7d0; border: 1px solid #86efac; }
+    .badge-good  { color: #15803d; background: #dcfce7; }
+    .badge-mid   { color: #475569; background: #f1f5f9; }
+    .badge-bad   { color: #b91c1c; background: #fee2e2; }
+    .badge-vbad  { color: #7f1d1d; background: #fecaca; border: 1px solid #fca5a5; }
+    .badge-excl  { color: #64748b; background: #f8fafc; border: 1px dashed #cbd5e1; font-weight: 600; }
+
+    .rule-tag {
+      margin-left: 0;
+      font-size: 10px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      text-align: left;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- 1단: 금리 및 단기채 -->
+    <div class="col tier-rates">
+      <section class="card" data-key="KR_RATE">
+        <div class="card-header">
+          <div class="title-row"><h1>한국 기준금리</h1><span id="kr-latest-value" class="value">--%</span></div>
+          <div id="kr-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="kr-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="US_RATE">
+        <div class="card-header">
+          <div class="title-row"><h1>미국 기준금리</h1><span id="us-latest-value" class="value">--%</span></div>
+          <div id="us-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="us-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="RATE_SPREAD">
+        <div class="card-header">
+          <div class="title-row"><h1>미·한 금리차 (미 - 한)</h1><span id="diff-latest-value" class="value">--%p</span></div>
+          <div id="diff-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="diff-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="SHY">
+        <div class="card-header">
+          <div class="title-row"><h1>미단기채대용 (SHY)</h1><span id="shy-latest-value" class="value">--</span></div>
+          <div id="shy-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="shy-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="JP_RATE">
+        <div class="card-header">
+          <div class="title-row"><h1>일본 기준금리</h1><span id="jp-latest-value" class="value">--%</span></div>
+          <div id="jp-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="jp-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+    </div>
+
+    <!-- 2단: 환율 -->
+    <div class="col tier-fx">
+      <section class="card" data-key="USDKRW">
+        <div class="card-header">
+          <div class="title-row"><h1>원달러 (USD/KRW)</h1><span id="usdkrw-latest-value" class="value">--</span></div>
+          <div id="usdkrw-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="usdkrw-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="DXY">
+        <div class="card-header">
+          <div class="title-row"><h1>달러인덱스 (DXY)</h1><span id="dxy-latest-value" class="value">--</span></div>
+          <div id="dxy-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="dxy-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="USDJPY">
+        <div class="card-header">
+          <div class="title-row"><h1>달러엔 (USD/JPY)</h1><span id="usdjpy-latest-value" class="value">--</span></div>
+          <div id="usdjpy-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="usdjpy-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="JPYKRW">
+        <div class="card-header">
+          <div class="title-row"><h1>엔원 (JPY/KRW)</h1><span id="jpykrw-latest-value" class="value">--</span></div>
+          <div id="jpykrw-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="jpykrw-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+    </div>
+
+    <!-- 3단: 유동성 및 변동성 -->
+    <div class="col tier-liquidity">
+      <section class="card" data-key="DEPOSIT">
+        <div class="card-header">
+          <div class="title-row"><h1>투자자예탁금</h1><span id="deposit-latest-value" class="value">--</span></div>
+          <div id="deposit-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="deposit-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="CREDIT">
+        <div class="card-header">
+          <div class="title-row"><h1>신용융자 잔고</h1><span id="credit-latest-value" class="value">--</span></div>
+          <div id="credit-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="credit-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="LIQUIDITY">
+        <div class="card-header">
+          <div class="title-row"><h1>시중 유동성</h1><span id="liquidity-latest-value" class="value">--</span></div>
+          <div id="liquidity-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="liquidity-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="VKOSPI">
+        <div class="card-header">
+          <div class="title-row"><h1>VKOSPI</h1><span id="vkospi-latest-value" class="value">--</span></div>
+          <div id="vkospi-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="vkospi-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="VIX">
+        <div class="card-header">
+          <div class="title-row"><h1>VIX</h1><span id="vix-latest-value" class="value">--</span></div>
+          <div id="vix-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="vix-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+    </div>
+
+    <!-- 4단: 원자재 및 대체자산 -->
+    <div class="col tier-assets">
+      <section class="card" data-key="WTI">
+        <div class="card-header">
+          <div class="title-row"><h1>WTI</h1><span id="wti-latest-value" class="value">--</span></div>
+          <div id="wti-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="wti-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="COPPER">
+        <div class="card-header">
+          <div class="title-row"><h1>구리</h1><span id="copper-latest-value" class="value">--</span></div>
+          <div id="copper-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="copper-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="GOLD">
+        <div class="card-header">
+          <div class="title-row"><h1>금</h1><span id="gold-latest-value" class="value">--</span></div>
+          <div id="gold-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="gold-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="BTC">
+        <div class="card-header">
+          <div class="title-row"><h1>비트코인</h1><span id="btc-latest-value" class="value">--</span></div>
+          <div id="btc-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="btc-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+      <section class="card" data-key="REAL_ESTATE">
+        <div class="card-header">
+          <div class="title-row"><h1>부동산</h1><span id="re-latest-value" class="value">--</span></div>
+          <div id="re-hover-meta" class="hover-meta"></div>
+        </div>
+        <div class="chart-box"><div id="re-chart" class="chart-canvas"></div><div class="vgrid-overlay"></div></div>
+      </section>
+    </div>
+  </div>
+
+  <section class="table-card">
+    <div class="table-head">
+      <h2>요약</h2>
+      <div class="table-summary">
+        <span id="kospi-counts"></span>
+        <span id="table-updated-at"></span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="macro-table">
+        <thead>
+          <tr>
+            <th>구분</th>
+            <th>지표</th>
+            <th>코드</th>
+            <th class="num">최근값</th>
+            <th class="num">전일/직전 대비</th>
+            <th>기준일</th>
+            <th class="center">코스피</th>
+          </tr>
+        </thead>
+        <tbody id="macro-table-body">
+          <tr><td colspan="7" class="empty">로딩 중...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <script>
+    const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+    function parseNumberOrNull(v) {
+      if (v === undefined || v === null || v === "") return null;
+      if (typeof v === "string" && v.trim() === "") return null;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function formatTime(time) {
+      if (!time) return "";
+      if (typeof time === "string") return time.slice(0, 10);
+      if (typeof time === "object" && time.year) {
+        const m = String(time.month).padStart(2, "0");
+        const d = String(time.day).padStart(2, "0");
+        return `${time.year}-${m}-${d}`;
+      }
+      return String(time);
+    }
+
+    function toExplicitSteps(rows) {
+      if (!Array.isArray(rows) || rows.length <= 1) return rows ?? [];
+      const out = [];
+      for (let i = 0; i < rows.length; i++) {
+        const cur = rows[i];
+        if (!cur || !DATE_RE.test(cur.time) || !Number.isFinite(cur.value)) continue;
+        if (out.length > 0) {
+          const prev = out[out.length - 1];
+          const prevMs = Date.parse(`${prev.time}T00:00:00Z`);
+          const curMs = Date.parse(`${cur.time}T00:00:00Z`);
+          if (Number.isFinite(prevMs) && Number.isFinite(curMs) && curMs - prevMs > 86400000 && prev.value !== cur.value) {
+            const bridgeDate = new Date(curMs - 86400000).toISOString().slice(0, 10);
+            if (bridgeDate > prev.time && bridgeDate < cur.time) out.push({ time: bridgeDate, value: prev.value });
+          }
+        }
+        out.push({ time: cur.time, value: cur.value });
+      }
+      return out;
+    }
+
+    function extractRawRows(payload, keys) {
+      if (Array.isArray(payload?.data)) return payload.data;
+      if (Array.isArray(payload)) return payload;
+      for (const k of keys) {
+        const byKey = payload?.series?.[k] ?? payload?.series?.[k.toLowerCase()];
+        if (Array.isArray(byKey)) return byKey;
+        const mapObj = payload?.[k] ?? payload?.[k.toLowerCase()];
+        if (mapObj && typeof mapObj === "object" && !Array.isArray(mapObj)) {
+          return Object.entries(mapObj).map(([date, value]) => ({ date, value }));
+        }
+      }
+      return [];
+    }
+
+    function normalizeRows(payload, keys) {
+      const keySet = new Set(keys.map((k) => k.toUpperCase()));
+      const raw = extractRawRows(payload, keys);
+      const byDate = new Map();
+
+      for (const row of raw) {
+        if (!row || typeof row !== "object") continue;
+        const rowKey = row.key ?? row.code ?? row.symbol ?? row.indicator ?? row.series_key;
+        const matchedPivotKey = keys.find(
+          (k) => Object.prototype.hasOwnProperty.call(row, k) || Object.prototype.hasOwnProperty.call(row, k.toLowerCase())
+        );
+        if (rowKey !== undefined && !keySet.has(String(rowKey).toUpperCase())) continue;
+
+        const rawTime = row.time ?? row.date ?? row.dt;
+        if (!rawTime) continue;
+        const time = String(rawTime).slice(0, 10);
+        if (!DATE_RE.test(time)) continue;
+
+        const rawVal = matchedPivotKey
+          ? (row[matchedPivotKey] ?? row[matchedPivotKey.toLowerCase()])
+          : (rowKey !== undefined ? (row.value ?? row.rate ?? row.close) : null);
+
+        const value = parseNumberOrNull(rawVal);
+        if (value === null) continue;
+        byDate.set(time, { time, value });
+      }
+      return Array.from(byDate.values()).sort((a, b) => a.time.localeCompare(b.time));
+    }
+
+    function buildSpreadRows(krRows, usRows) {
+      const krMap = new Map(krRows.map((r) => [r.time, r.value]));
+      const usMap = new Map(usRows.map((r) => [r.time, r.value]));
+      const dates = Array.from(new Set([...krMap.keys(), ...usMap.keys()])).sort();
+      let lastKr = null, lastUs = null;
+      const out = [];
+      for (const d of dates) {
+        if (krMap.has(d)) lastKr = krMap.get(d);
+        if (usMap.has(d)) lastUs = usMap.get(d);
+        if (lastKr !== null && lastUs !== null) out.push({ time: d, value: Number((lastUs - lastKr).toFixed(4)) });
+      }
+      return out;
+    }
+
+    function createMacroCard({
+      mode = "step", color, unit = "", suffix = "", decimals = 2, signed = false,
+      zeroLine = false, minFloor = 0, minMaxFloor = 4.0, chartId, valueId, metaId,
+    }) {
+      const chartEl = document.getElementById(chartId);
+      const valueEl = document.getElementById(valueId);
+      const hoverMetaEl = document.getElementById(metaId);
+
+      const chart = LightweightCharts.createChart(chartEl, {
+        layout: { background: { color: "#ffffff" }, textColor: "#475569", fontSize: 10 },
+        grid: { vertLines: { visible: false }, horzLines: { color: "#eef2f6", style: LightweightCharts.LineStyle.Solid } },
+        rightPriceScale: { borderColor: "#dce3ec", minimumWidth: 50, ticksVisible: false },
+        timeScale: { borderColor: "#dce3ec", timeVisible: false, rightOffset: 0, fixLeftEdge: true, fixRightEdge: true, lockVisibleTimeRangeOnResize: true },
+        crosshair: {
+          mode: LightweightCharts.CrosshairMode.Normal,
+          horzLine: { visible: false, labelVisible: false },
+          vertLine: { color: "#64748b", width: 1, style: LightweightCharts.LineStyle.Dotted, labelVisible: false },
+        },
+      });
+
+      const stepLineType = LightweightCharts.LineType?.WithSteps ?? 1;
+      const seriesOptions = {
+        color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
+        priceFormat: {
+          type: "custom",
+          formatter: (v) => {
+            const num = Number(v);
+            const prefix = signed && num > 0 ? "+" : "";
+            return `${prefix}${num.toFixed(decimals)}${unit}`;
+          },
+        },
+      };
+
+      if (mode === "step") {
+        seriesOptions.lineType = stepLineType;
+        seriesOptions.autoscaleInfoProvider = (original) => {
+          const res = original();
+          if (!res?.priceRange) return res;
+          if (zeroLine) {
+            const bound = Math.max(Math.abs(res.priceRange.minValue), Math.abs(res.priceRange.maxValue), 0.5);
+            const stepBound = Math.ceil(bound * 10) / 10;
+            return { priceRange: { minValue: -stepBound, maxValue: stepBound } };
+          }
+          const maxVal = Math.max(res.priceRange.maxValue, minMaxFloor);
+          return { priceRange: { minValue: minFloor, maxValue: Math.ceil(maxVal * 10) / 10 } };
+        };
+      }
+
+      const series = chart.addLineSeries(seriesOptions);
+      if (zeroLine) {
+        series.createPriceLine({ price: 0, color: "rgba(100, 116, 139, 0.7)", lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: false, title: "" });
+      }
+
+      let latestMetaText = "";
+      let rowsCache = [];
+      let isClamping = false;
+
+      function formatMetric(num) {
+        const prefix = signed && num > 0 ? "+" : "";
+        return `${prefix}${num.toFixed(decimals)}${unit}${suffix}`;
+      }
+
+      function clampRightEdge() {
+        if (isClamping || !rowsCache.length) return;
+        const ts = chart.timeScale();
+        if (ts.scrollPosition() < 0) {
+          isClamping = true;
+          ts.scrollToPosition(0, false);
+          requestAnimationFrame(() => { isClamping = false; });
+        }
+      }
+
+      new ResizeObserver(() => {
+        chart.applyOptions({ width: chartEl.clientWidth, height: chartEl.clientHeight });
+        clampRightEdge();
+      }).observe(chartEl);
+
+      chart.timeScale().subscribeVisibleLogicalRangeChange(clampRightEdge);
+
+      chart.subscribeCrosshairMove((param) => {
+        if (!param?.time || !param.seriesData) { hoverMetaEl.textContent = latestMetaText; return; }
+        const point = param.seriesData.get(series);
+        const dateStr = formatTime(param.time);
+        let val = point?.value ?? point;
+        if (mode === "step" && (val === undefined || Number.isNaN(Number(val))) && rowsCache.length) {
+          const match = rowsCache.filter((r) => r.time <= dateStr);
+          if (match.length) val = match[match.length - 1].value;
+        }
+        if (val === undefined || Number.isNaN(Number(val))) { hoverMetaEl.textContent = latestMetaText; return; }
+        hoverMetaEl.textContent = `${dateStr} ${formatMetric(Number(val))}`;
+      });
+
+      function renderRows(rows) {
+        if (!rows.length) { renderEmpty("DB 데이터 없음"); return; }
+        const plotted = mode === "step" && rows.length <= 30 ? toExplicitSteps(rows) : rows;
+        rowsCache = plotted;
+        series.setData(plotted);
+        chart.timeScale().fitContent();
+        clampRightEdge();
+
+        const latest = rows[rows.length - 1];
+        const formatted = formatMetric(latest.value);
+        valueEl.textContent = formatted;
+        latestMetaText = `${latest.time} ${formatted}`;
+        hoverMetaEl.textContent = latestMetaText;
+      }
+
+      function renderEmpty(message) {
+        rowsCache = [];
+        series.setData([]);
+        valueEl.textContent = unit ? `--${unit}` : "--";
+        latestMetaText = message;
+        hoverMetaEl.textContent = message;
+      }
+
+      return { renderRows, renderEmpty };
+    }
+
+    const cards = {
+      kr: createMacroCard({ mode: "step", color: "#0284c7", unit: "%", chartId: "kr-chart", valueId: "kr-latest-value", metaId: "kr-hover-meta" }),
+      us: createMacroCard({ mode: "step", color: "#2563eb", unit: "%", chartId: "us-chart", valueId: "us-latest-value", metaId: "us-hover-meta" }),
+      diff: createMacroCard({ mode: "step", color: "#d97706", unit: "%p", signed: true, zeroLine: true, chartId: "diff-chart", valueId: "diff-latest-value", metaId: "diff-hover-meta" }),
+      shy: createMacroCard({ mode: "line", color: "#0f766e", suffix: " USD", chartId: "shy-chart", valueId: "shy-latest-value", metaId: "shy-hover-meta" }),
+      jp: createMacroCard({ mode: "step", color: "#7c3aed", unit: "%", minMaxFloor: 1.0, chartId: "jp-chart", valueId: "jp-latest-value", metaId: "jp-hover-meta" }),
+      usdkrw: createMacroCard({ mode: "line", color: "#0369a1", suffix: " KRW", chartId: "usdkrw-chart", valueId: "usdkrw-latest-value", metaId: "usdkrw-hover-meta" }),
+      dxy: createMacroCard({ mode: "line", color: "#4f46e5", chartId: "dxy-chart", valueId: "dxy-latest-value", metaId: "dxy-hover-meta" }),
+      usdjpy: createMacroCard({ mode: "line", color: "#9333ea", suffix: " JPY", chartId: "usdjpy-chart", valueId: "usdjpy-latest-value", metaId: "usdjpy-hover-meta" }),
+      jpykrw: createMacroCard({ mode: "line", color: "#c026d3", suffix: " KRW", chartId: "jpykrw-chart", valueId: "jpykrw-latest-value", metaId: "jpykrw-hover-meta" }),
+      deposit: createMacroCard({ mode: "line", color: "#0891b2", chartId: "deposit-chart", valueId: "deposit-latest-value", metaId: "deposit-hover-meta" }),
+      credit: createMacroCard({ mode: "line", color: "#e11d48", chartId: "credit-chart", valueId: "credit-latest-value", metaId: "credit-hover-meta" }),
+      liquidity: createMacroCard({ mode: "line", color: "#0d9488", chartId: "liquidity-chart", valueId: "liquidity-latest-value", metaId: "liquidity-hover-meta" }),
+      vkospi: createMacroCard({ mode: "line", color: "#ea580c", chartId: "vkospi-chart", valueId: "vkospi-latest-value", metaId: "vkospi-hover-meta" }),
+      vix: createMacroCard({ mode: "line", color: "#dc2626", chartId: "vix-chart", valueId: "vix-latest-value", metaId: "vix-hover-meta" }),
+      wti: createMacroCard({ mode: "line", color: "#334155", suffix: " USD", chartId: "wti-chart", valueId: "wti-latest-value", metaId: "wti-hover-meta" }),
+      copper: createMacroCard({ mode: "line", color: "#b45309", decimals: 3, chartId: "copper-chart", valueId: "copper-latest-value", metaId: "copper-hover-meta" }),
+      gold: createMacroCard({ mode: "line", color: "#ca8a04", suffix: " USD", chartId: "gold-chart", valueId: "gold-latest-value", metaId: "gold-hover-meta" }),
+      btc: createMacroCard({ mode: "line", color: "#f97316", decimals: 0, suffix: " USD", chartId: "btc-chart", valueId: "btc-latest-value", metaId: "btc-hover-meta" }),
+      re: createMacroCard({ mode: "line", color: "#4d7c0f", chartId: "re-chart", valueId: "re-latest-value", metaId: "re-hover-meta" }),
+    };
+
+    const TABLE_META = {
+      kr: ["금리", "한국 기준금리", "%", 2],
+      us: ["금리", "미국 기준금리", "%", 2],
+      diff: ["금리", "미·한 금리차", "%p", 2],
+      shy: ["금리", "미단기채대용 (SHY)", " USD", 2],
+      jp: ["금리", "일본 기준금리", "%", 2],
+      usdkrw: ["환율", "원달러", " KRW", 2],
+      dxy: ["환율", "달러인덱스", "", 2],
+      usdjpy: ["환율", "달러엔", " JPY", 2],
+      jpykrw: ["환율", "엔원", " KRW", 2],
+      deposit: ["유동성", "투자자예탁금", "", 2],
+      credit: ["유동성", "신용융자 잔고", "", 2],
+      liquidity: ["유동성", "시중 유동성", "", 2],
+      vkospi: ["변동성", "VKOSPI", "", 2],
+      vix: ["변동성", "VIX", "", 2],
+      wti: ["원자재", "WTI", " USD", 2],
+      copper: ["원자재", "구리", "", 3],
+      gold: ["원자재", "금", " USD", 2],
+      btc: ["대체자산", "비트코인", " USD", 0],
+      re: ["대체자산", "부동산", "", 2],
+    };
+
+    // 4단 차트 카드 배치 순서(1단 → 2단 → 3단 → 4단)와 요약표 순서 일치
+    const SUMMARY_ORDER = [
+      "kr", "us", "diff", "shy", "jp",
+      "usdkrw", "dxy", "usdjpy", "jpykrw",
+      "deposit", "credit", "liquidity", "vkospi", "vix",
+      "wti", "copper", "gold", "btc", "re",
+    ];
+
+    // 지표별 기간/급변/제외 설정 (여기만 수정해서 튜닝)
+    const KOSPI_RULES = {
+      kr:        { polarity: -1, mode: "days",    lookback: 180, threshold: 0.25, shockThreshold: 0.50 },
+      us:        { polarity: -1, mode: "days",    lookback: 180, threshold: 0.25, shockThreshold: 0.50 },
+      diff:      { polarity: -1, mode: "days",    lookback: 30,  threshold: 0.10, shockThreshold: 0.25 },
+      shy:       { polarity: 1,  mode: "days",    lookback: 20,  threshold: 0.8,  shockThreshold: 1.8 },
+      jp:        { polarity: 0,  mode: "days",    lookback: 180, threshold: 0,    shockThreshold: 0,    excluded: true },
+      usdkrw:    { polarity: -1, mode: "days",    lookback: 20,  threshold: 15.0, shockThreshold: 28.0 },
+      dxy:       { polarity: -1, mode: "days",    lookback: 20,  threshold: 1.0,  shockThreshold: 2.0 },
+      usdjpy:    { polarity: 0,  mode: "days",    lookback: 20,  threshold: 0,    shockThreshold: 0,    excluded: true },
+      jpykrw:    { polarity: 0,  mode: "days",    lookback: 20,  threshold: 0,    shockThreshold: 0,    excluded: true },
+      deposit:   { polarity: 1,  mode: "samples", lookback: 4,   threshold: 1.0,  shockThreshold: 5.0 },
+      credit:    { polarity: 1,  mode: "samples", lookback: 4,   threshold: 0.5,  shockThreshold: 2.5 },
+      liquidity: { polarity: 1,  mode: "days",    lookback: 90,  threshold: 30.0, shockThreshold: 120.0 },
+      vkospi:    { polarity: -1, mode: "days",    lookback: 15,  threshold: 3.0,  shockThreshold: 7.0 },
+      vix:       { polarity: -1, mode: "days",    lookback: 15,  threshold: 2.0,  shockThreshold: 5.0 },
+      wti:       { polarity: 0,  mode: "days",    lookback: 20,  threshold: 0,    shockThreshold: 0,    excluded: true },
+      copper:    { polarity: 1,  mode: "days",    lookback: 20,  threshold: 0.15, shockThreshold: 0.35 },
+      gold:      { polarity: 0,  mode: "days",    lookback: 20,  threshold: 0,    shockThreshold: 0,    excluded: true },
+      btc:       { polarity: 1,  mode: "days",    lookback: 25,  threshold: 3000, shockThreshold: 7000 },
+      re:        { polarity: 1,  mode: "samples", lookback: 6,   threshold: 15.0, shockThreshold: 45.0 },
+    };
+
+    function getBaseRow(rows, mode, lookback) {
+      if (!rows || rows.length < 2) return null;
+      const cur = rows[rows.length - 1];
+      if (mode === "samples") {
+        return rows[Math.max(0, rows.length - 1 - lookback)];
+      }
+      const targetMs = Date.parse(`${cur.time}T00:00:00Z`) - lookback * 86400000;
+      let candidate = rows[0];
+      for (const r of rows) {
+        const ms = Date.parse(`${r.time}T00:00:00Z`);
+        if (ms <= targetMs) candidate = r;
+        else break;
+      }
+      return candidate;
+    }
+
+    function evaluateKospiByRule(key, rows) {
+      const rule = KOSPI_RULES[key];
+      if (!rule || rule.excluded || rule.polarity === 0) {
+        return { label: "제외", cls: "badge-excl", tag: "", count: false };
+      }
+
+      const tag = rule.mode === "days" ? `${rule.lookback}일` : `${rule.lookback}회`;
+      if (!rows || rows.length < 2) {
+        return { label: "보통", cls: "badge-mid", tag, count: true };
+      }
+
+      const cur = rows[rows.length - 1];
+      const shockBase = getBaseRow(rows, "samples", 1);
+      const shockDiff = shockBase ? cur.value - shockBase.value : 0;
+
+      if (rule.shockThreshold > 0 && Math.abs(shockDiff) >= rule.shockThreshold) {
+        const score = rule.polarity * shockDiff;
+        return score > 0
+          ? { label: "매우유리", cls: "badge-vgood", tag: "급변", count: true }
+          : { label: "매우불리", cls: "badge-vbad",  tag: "급변", count: true };
+      }
+
+      const trendBase = getBaseRow(rows, rule.mode, rule.lookback);
+      const trendDiff = trendBase ? cur.value - trendBase.value : 0;
+
+      if (Math.abs(trendDiff) <= rule.threshold) {
+        return { label: "보통", cls: "badge-mid", tag, count: true };
+      }
+
+      const score = rule.polarity * trendDiff;
+      return score > 0
+        ? { label: "유리", cls: "badge-good", tag, count: true }
+        : { label: "불리", cls: "badge-bad",  tag, count: true };
+    }
+
+    function renderSummaryTable(targets, rowsByKey) {
+      const tbody = document.getElementById("macro-table-body");
+      const updatedEl = document.getElementById("table-updated-at");
+      const countsEl = document.getElementById("kospi-counts");
+      if (!tbody) return;
+
+      const codeByKey = Object.fromEntries(targets.map(([key, code]) => [key, code]));
+      codeByKey.diff = "US-KR";
+
+      const list = SUMMARY_ORDER.map((key) => ({
+        key,
+        code: codeByKey[key] || key,
+        rows: rowsByKey[key] || [],
+      }));
+
+      let latestDate = "";
+      const counts = { 매우유리: 0, 유리: 0, 보통: 0, 불리: 0, 매우불리: 0, 제외: 0 };
+
+      tbody.innerHTML = list.map(({ key, code, rows }) => {
+        const [tier, label, unit, dec] = TABLE_META[key] || ["기타", key, "", 2];
+        const kospi = evaluateKospiByRule(key, rows);
+        counts[kospi.label] = (counts[kospi.label] || 0) + 1;
+
+        if (!rows.length) {
+          return `
+            <tr>
+              <td>${tier}</td><td>${label}</td><td>${code}</td>
+              <td class="num">--</td><td class="num">--</td><td>--</td>
+              <td class="center">
+                <div class="kospi-cell">
+                  <span class="${kospi.cls}">${kospi.label}</span>
+                  <span class="rule-tag">${kospi.tag || ""}</span>
+                </div>
+              </td>
+            </tr>
+          `;
+        }
+
+        const cur = rows[rows.length - 1];
+        const prev = rows.length > 1 ? rows[rows.length - 2] : null;
+        if (cur.time > latestDate) latestDate = cur.time;
+
+        const valText = `${cur.value.toFixed(dec)}${unit}`;
+        let deltaHtml = "--";
+        if (prev) {
+          const diffVal = cur.value - prev.value;
+          const cls = diffVal > 0 ? "delta-up" : diffVal < 0 ? "delta-down" : "";
+          const sign = diffVal > 0 ? "+" : "";
+          deltaHtml = `<span class="${cls}">${sign}${diffVal.toFixed(dec)}</span>`;
+        }
+
+        return `
+          <tr>
+            <td>${tier}</td><td>${label}</td><td>${code}</td>
+            <td class="num">${valText}</td>
+            <td class="num">${deltaHtml}</td>
+            <td>${cur.time}</td>
+            <td class="center">
+              <div class="kospi-cell">
+                <span class="${kospi.cls}">${kospi.label}</span>
+                <span class="rule-tag">${kospi.tag || ""}</span>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+
+      if (countsEl) {
+        countsEl.innerHTML = `
+          <span class="badge-vgood">매우유리 <span>${counts.매우유리}</span></span>
+          <span class="badge-good">유리 <span>${counts.유리}</span></span>
+          <span class="badge-mid">보통 <span>${counts.보통}</span></span>
+          <span class="badge-bad">불리 <span>${counts.불리}</span></span>
+          <span class="badge-vbad">매우불리 <span>${counts.매우불리}</span></span>
+          <span class="badge-excl">제외 <span>${counts.제외}</span></span>
+        `;
+      }
+      if (updatedEl && latestDate) updatedEl.textContent = `최근 기준일: ${latestDate}`;
+    }
+
+    async function fetchCodeRows(code, aliases = []) {
+      const res = await fetch(`/api/macro?code=${encodeURIComponent(code)}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = await res.json();
+      return normalizeRows(payload, [code, ...aliases]);
+    }
+
+    function applyResult(card, res) {
+      if (res.status === "fulfilled") card.renderRows(res.value);
+      else card.renderEmpty(`조회 실패 (${res.reason?.message || "오류"})`);
+    }
+
+    async function load() {
+      const targets = [
+        ["kr", "KR_RATE", ["BOK_RATE"]],
+        ["us", "US_RATE", ["FED_RATE", "US_FED_RATE", "DFF"]],
+        ["shy", "미단기채대용", ["SHY"]],
+        ["jp", "JP_RATE", ["BOJ_RATE"]],
+        ["usdkrw", "원달러", ["USDKRW", "USD/KRW"]],
+        ["dxy", "달러인덱스", ["DXY", "DX-Y.NYB", "USD_INDEX"]],
+        ["usdjpy", "달러엔", ["USDJPY", "USD/JPY"]],
+        ["jpykrw", "엔원", ["JPYKRW", "JPY/KRW", "100JPYKRW"]],
+        ["deposit", "KR_DEPOSIT", ["투자자예탁금", "DEPOSIT", "CUSTOMER_DEPOSIT"]],
+        ["credit", "KR_MARGIN", ["신용융자 잔고", "신용융자잔고", "CREDIT", "MARGIN_LOAN"]],
+        ["liquidity", "KR_M2", ["시중 유동성", "시중유동성", "M2", "LIQUIDITY"]],
+        ["vkospi", "VKOSPI", ["VKOSPI_INDEX"]],
+        ["vix", "VIX", ["^VIX", "VIX_INDEX"]],
+        ["wti", "WTI", ["CL=F", "WTI_OIL"]],
+        ["copper", "구리", ["COPPER", "HG=F"]],
+        ["gold", "금", ["GOLD", "GC=F", "XAUUSD"]],
+        ["btc", "BTC", ["비트코인", "BTCUSD", "BTC-USD"]],
+        ["re", "KR_RE", ["부동산", "REAL_ESTATE", "KB_RE", "HOUSE_PRICE"]],
+      ];
+
+      const results = await Promise.allSettled(
+        targets.map(([, code, aliases]) => fetchCodeRows(code, aliases))
+      );
+
+      const rowsByKey = {};
+      targets.forEach(([key], idx) => {
+        rowsByKey[key] = results[idx].status === "fulfilled" ? results[idx].value : [];
+        applyResult(cards[key], results[idx]);
+      });
+
+      if (rowsByKey.kr.length && rowsByKey.us.length) {
+        const diffRows = buildSpreadRows(rowsByKey.kr, rowsByKey.us);
+        rowsByKey.diff = diffRows;
+        cards.diff.renderRows(diffRows);
+      } else {
+        rowsByKey.diff = [];
+        cards.diff.renderEmpty("미·한 금리 데이터 부족");
+      }
+
+      renderSummaryTable(targets, rowsByKey);
+    }
+
+    load();
+  </script>
+</body>
+</html>
