@@ -1,0 +1,7 @@
+
+Render
+
+Neon : postgresql://neondb_owner:npg_9FPhOq8tUscR@ep-fancy-dream-bfqzzcju-pooler.c-5.us-west-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+
+UptimeRobot : 10분마다 render 방문
+                   https://era-6wqt.onrender.com/wake
