@@ -1,27 +1,25 @@
 ﻿import os
+import math
 import pandas as pd
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
-
-# ============================================================
-# PostgreSQL 접속 설정
-# ============================================================
 
 DB_USER = "postgres"
 DB_PASSWORD = "1"
 DB_HOST = "127.0.0.1"
 DB_PORT = 5432
-
-# ============================================================
-# 데이터베이스 연결
-# ============================================================
+DB_NAME = "postgres"
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL:
     if DATABASE_URL.startswith("postgres://"):
-        DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
+        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=false)
+
+
+
+
     elif DATABASE_URL.startswith("postgresql://"):
-        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=false)
 else:
     DATABASE_URL = URL.create(
         drivername="postgresql+psycopg2",
@@ -29,9 +27,23 @@ else:
         password=DB_PASSWORD,
         host=DB_HOST,
         port=DB_PORT,
+        database=DB_NAME,
     )
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=False,
+    pool_recycle=1800,
+    pool_size=5,
+    max_overflow=10,
+    pool_timeout=30,
+    future=True,
+)
+
+
+
+
+
 
 # ============================================================
 # KOSPI 테이블 저장
@@ -330,30 +342,92 @@ def insert_tb_ilbong(ilbong_list, verbose: bool = False) -> bool:
 # ============================================================
 # 일봉 데이터 조회
 # ============================================================
+def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
+    """종목별 일봉 데이터 조회 및 단계별 소요시간 측정."""
+    import time
 
-def select_tb_ilbong(code, start_date=None, end_date=None):
-    """종목별 일봉 데이터를 날짜 오름차순으로 조회합니다."""
+    total_start = time.perf_counter()
 
-    sql = "SELECT * FROM tb_ilbong WHERE code = :code"
-    params = {"code": str(code).zfill(6)}
+    c = str(code).zfill(6)
+    params = {"code": c}
+    where_clauses = ["code = :code"]
 
     if start_date:
         params["start_date"] = str(start_date).replace("-", "")
-        sql += " AND date >= TO_DATE(:start_date, 'YYYYMMDD')"
+        where_clauses.append("date >= TO_DATE(:start_date, 'YYYYMMDD')")
 
     if end_date:
         params["end_date"] = str(end_date).replace("-", "")
-        sql += " AND date <= TO_DATE(:end_date, 'YYYYMMDD')"
+        where_clauses.append("date <= TO_DATE(:end_date, 'YYYYMMDD')")
 
-    sql += " ORDER BY date"
+    where_sql = " AND ".join(where_clauses)
+
+    if limit is not None and int(limit) > 0:
+        params["limit"] = int(limit)
+        sql = f"""
+            SELECT *
+            FROM (
+                SELECT *
+                FROM tb_ilbong
+                WHERE {where_sql}
+                ORDER BY date DESC
+                LIMIT :limit
+            ) sub
+            ORDER BY date ASC
+        """
+    else:
+        sql = f"""
+            SELECT *
+            FROM tb_ilbong
+            WHERE {where_sql}
+            ORDER BY date ASC
+        """
 
     try:
+        connect_start = time.perf_counter()
+
         with engine.connect() as conn:
-            rows = conn.execute(text(sql), params).mappings().all()
-            return [dict(row) for row in rows]
+            connect_time = time.perf_counter() - connect_start
+
+            execute_start = time.perf_counter()
+            result = conn.execute(text(sql), params)
+            execute_time = time.perf_counter() - execute_start
+
+            fetch_start = time.perf_counter()
+            rows = result.mappings().all()
+            fetch_time = time.perf_counter() - fetch_start
+
+            clean_start = time.perf_counter()
+            cleaned_rows = []
+
+            for row in rows:
+                item = {}
+                for k, v in dict(row).items():
+                    if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                        item[k] = None
+                    else:
+                        item[k] = v
+                cleaned_rows.append(item)
+
+            clean_time = time.perf_counter() - clean_start
+
+        total_time = time.perf_counter() - total_start
+
+        print(
+            f"[DB ILBONG] {c} | "
+            f"연결: {connect_time:.3f}s | "
+            f"실행: {execute_time:.3f}s | "
+            f"수신: {fetch_time:.3f}s | "
+            f"정리: {clean_time:.3f}s | "
+            f"행: {len(cleaned_rows)} | "
+            f"전체: {total_time:.3f}s",
+            flush=True
+        )
+
+        return cleaned_rows
 
     except Exception as e:
-        print(f"PostgreSQL tb_ilbong 조회 오류: {e}")
+        print(f"PostgreSQL tb_ilbong 조회 오류: {e}", flush=True)
         return []
 
 
@@ -394,12 +468,391 @@ def select_tb_ilbong_last_date(code):
     except Exception as e:
         print(f"PostgreSQL 최종 거래일 조회 오류: {e}")
         return None
-    
+
+
+
+
+# 코스피지수
+
+
+JISU_COLUMNS = list(ILBONG_COLUMNS)
+
+JISU_QUOTED_COLS = {
+    "개인", "외국인", "기관", "연기금", "사모펀드",
+    "프로그램", "공매도수량", "공매도대금",
+}
+
+JISU_NUM_COLS = {
+    "open", "high", "low", "close", "volume",
+    "ma5", "ma20", "ma60", "ma120", "ema26",
+    "rsi14", "macd", "macd9",
+    "bol_u", "bol_l",
+    "ilmok_a", "ilmok_b",
+    *JISU_QUOTED_COLS,
+}
+
+
+def _quote_jisu_col(col: str) -> str:
+    return f'"{col}"' if col in JISU_QUOTED_COLS else col
+
+
+def create_tb_jisu(verbose: bool = False) -> bool:
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_jisu (
+            code VARCHAR(20) NOT NULL,
+            date DATE NOT NULL,
+
+            open DOUBLE PRECISION,
+            high DOUBLE PRECISION,
+            low DOUBLE PRECISION,
+            close DOUBLE PRECISION,
+            volume DOUBLE PRECISION,
+
+            ma5 DOUBLE PRECISION,
+            ma20 DOUBLE PRECISION,
+            ma60 DOUBLE PRECISION,
+            ma120 DOUBLE PRECISION,
+            ema26 DOUBLE PRECISION,
+
+            rsi14 DOUBLE PRECISION,
+            macd DOUBLE PRECISION,
+            macd9 DOUBLE PRECISION,
+
+            bol_u DOUBLE PRECISION,
+            bol_l DOUBLE PRECISION,
+            bol_size VARCHAR(30),
+            bol_dolpa VARCHAR(30),
+
+            ilmok_a DOUBLE PRECISION,
+            ilmok_b DOUBLE PRECISION,
+            ilmok_dolpa VARCHAR(30),
+            ilmok_yang VARCHAR(30),
+
+            "개인" DOUBLE PRECISION,
+            "외국인" DOUBLE PRECISION,
+            "기관" DOUBLE PRECISION,
+            "연기금" DOUBLE PRECISION,
+            "사모펀드" DOUBLE PRECISION,
+            "프로그램" DOUBLE PRECISION,
+            "공매도수량" DOUBLE PRECISION,
+            "공매도대금" DOUBLE PRECISION,
+
+            PRIMARY KEY (code, date)
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_jisu_code_date ON tb_jisu (code, date)"))
+        if verbose:
+            print("PostgreSQL: tb_jisu 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_jisu 생성 오류: {e}")
+        return False
+
+
+def insert_tb_jisu(jisu_data, verbose: bool = False) -> bool:
+    if jisu_data is None:
+        return False
+    df = jisu_data.copy() if isinstance(jisu_data, pd.DataFrame) else pd.DataFrame(jisu_data)
+    if df.empty:
+        return False
+
+    df = df.astype(object).where(pd.notnull(df), None)
+    rows = []
+    for item in df.to_dict("records"):
+        row = {col: item.get(col) for col in JISU_COLUMNS}
+        row["code"] = str(row["code"]).strip()
+        d = str(row["date"]).replace("-", "")[:8]
+        if len(d) != 8 or not d.isdigit():
+            raise ValueError(f"잘못된 거래일: {row['date']}")
+        row["date"] = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
+
+        for col in JISU_NUM_COLS:
+            val = row[col]
+            if val is None or (isinstance(val, str) and val.strip() == ""):
+                row[col] = None
+            else:
+                f = float(str(val).replace(",", "").strip())
+                row[col] = None if (math.isnan(f) or math.isinf(f)) else f
+        rows.append(row)
+
+    cols = ", ".join(_quote_jisu_col(col) for col in JISU_COLUMNS)
+    vals = ", ".join(f":{col}" for col in JISU_COLUMNS)
+    updates = ", ".join(
+        f"{_quote_jisu_col(col)} = EXCLUDED.{_quote_jisu_col(col)}"
+        for col in JISU_COLUMNS
+        if col not in ("code", "date")
+    )
+    sql = text(f"""
+        INSERT INTO tb_jisu ({cols})
+        VALUES ({vals})
+        ON CONFLICT (code, date) DO UPDATE SET {updates}
+    """)
+
+    try:
+        if not create_tb_jisu(verbose=verbose):
+            return False
+        with engine.begin() as conn:
+            conn.execute(sql, rows)
+        if verbose:
+            print(f"PostgreSQL: tb_jisu 저장 완료 ({len(rows):,}건)")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_jisu 저장 오류: {e}")
+        return False
+
+
+
+def select_tb_jisu(code=None, start_date=None, end_date=None, limit=None):
+    """tb_jisu 시계열을 조회합니다. limit 지정 시 코드별이 아닌 전체 최근 N행 기준입니다."""
+    params = {}
+    where_clauses = []
+
+    if code:
+        params["code"] = str(code).strip()
+        where_clauses.append("code = :code")
+
+    if start_date:
+        d_start = str(start_date).replace("-", "")[:8]
+        if len(d_start) == 8 and d_start.isdigit():
+            params["start_date"] = f"{d_start[:4]}-{d_start[4:6]}-{d_start[6:8]}"
+            where_clauses.append("date >= CAST(:start_date AS DATE)")
+
+    if end_date:
+        d_end = str(end_date).replace("-", "")[:8]
+        if len(d_end) == 8 and d_end.isdigit():
+            params["end_date"] = f"{d_end[:4]}-{d_end[4:6]}-{d_end[6:8]}"
+            where_clauses.append("date <= CAST(:end_date AS DATE)")
+
+    where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+    if limit is not None and int(limit) > 0:
+        params["limit"] = int(limit)
+        sql = f"""
+            SELECT *
+            FROM (
+                SELECT *
+                FROM tb_jisu
+                {where_sql}
+                ORDER BY date DESC, code ASC
+                LIMIT :limit
+            ) sub
+            ORDER BY date ASC, code ASC
+        """
+    else:
+        sql = f"""
+            SELECT *
+            FROM tb_jisu
+            {where_sql}
+            ORDER BY code ASC, date ASC
+        """
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+            cleaned = []
+            for r in rows:
+                item = {}
+                for k, v in dict(r).items():
+                    if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                        item[k] = None
+                    else:
+                        item[k] = v
+                cleaned.append(item)
+            return cleaned
+    except Exception as e:
+        print(f"PostgreSQL tb_jisu 조회 오류: {e}")
+        return []
 
 
 
 
 
+
+
+
+# 매크로 경제 지표
+
+# ============================================================
+# 매크로 테이블 생성 / 저장 / 조회
+# ============================================================
+
+MACRO_COLUMNS = ["code", "date", "close"]
+
+
+def create_tb_macro(verbose: bool = False) -> bool:
+    """글로벌 매크로 시계열 테이블(tb_macro)을 생성합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_macro (
+            code VARCHAR(32) NOT NULL,
+            date DATE NOT NULL,
+            close DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY (code, date)
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_macro_code ON tb_macro (code)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_macro_date ON tb_macro (date)"
+            ))
+        if verbose:
+            print("PostgreSQL: tb_macro 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_macro 생성 오류: {e}")
+        return False
+
+
+def insert_tb_macro(macro_data, verbose: bool = False) -> bool:
+    """
+    매크로 데이터를 저장/갱신합니다.
+    DataFrame, dict, dict 목록을 지원하며 (code, date, close) 3칼럼 기준으로 UPSERT합니다.
+    """
+    if macro_data is None:
+        return False
+
+    if isinstance(macro_data, pd.DataFrame):
+        records = macro_data.to_dict("records")
+    elif isinstance(macro_data, dict):
+        records = [macro_data]
+    else:
+        records = list(macro_data)
+
+    if not records:
+        if verbose:
+            print("저장할 매크로 데이터가 없습니다.")
+        return False
+
+    try:
+        rows = []
+        for item in records:
+            code = str(item.get("code") or "").strip()
+            if not code:
+                continue
+
+            d = str(item.get("date") or "").replace("-", "")[:8]
+            if len(d) != 8 or not d.isdigit():
+                raise ValueError(f"잘못된 매크로 일자: {item.get('date')}")
+            date_str = f"{d[:4]}-{d[4:6]}-{d[6:8]}"
+
+            raw_close = item.get("close")
+            if raw_close is None or (isinstance(raw_close, str) and raw_close.strip() == ""):
+                continue
+            close_val = float(str(raw_close).replace(",", "").strip())
+            if math.isnan(close_val) or math.isinf(close_val):
+                continue
+
+            rows.append({
+                "code": code,
+                "date": date_str,
+                "close": close_val,
+            })
+
+        if not rows:
+            if verbose:
+                print("유효한 매크로 데이터가 없습니다.")
+            return False
+
+        if not create_tb_macro(verbose=verbose):
+            return False
+
+        sql = text("""
+            INSERT INTO tb_macro (code, date, close)
+            VALUES (:code, :date, :close)
+            ON CONFLICT (code, date)
+            DO UPDATE SET close = EXCLUDED.close
+        """)
+
+        with engine.begin() as conn:
+            conn.execute(sql, rows)
+
+        if verbose:
+            print(f"PostgreSQL: tb_macro 저장 완료 ({len(rows):,}건)")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_macro 저장 오류: {e}")
+        return False
+
+
+def select_tb_macro(code=None, start_date=None, end_date=None, limit=None):
+    """
+    tb_macro 데이터를 조회합니다.
+    - code 지정 시 해당 코드만 조회
+    - limit 지정 시 코드별이 아닌 전체 최근 N행 제한이 필요하면 별도 쿼리로 분리 권장
+    """
+    params = {}
+    where_clauses = []
+
+    if code:
+        params["code"] = str(code).strip()
+        where_clauses.append("code = :code")
+
+    if start_date:
+        d_start = str(start_date).replace("-", "")[:8]
+        params["start_date"] = f"{d_start[:4]}-{d_start[4:6]}-{d_start[6:8]}"
+        where_clauses.append("date >= CAST(:start_date AS DATE)")
+
+    if end_date:
+        d_end = str(end_date).replace("-", "")[:8]
+        params["end_date"] = f"{d_end[:4]}-{d_end[4:6]}-{d_end[6:8]}"
+        where_clauses.append("date <= CAST(:end_date AS DATE)")
+
+    where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+
+    if limit is not None and int(limit) > 0:
+        params["limit"] = int(limit)
+        sql = f"""
+            SELECT *
+            FROM (
+                SELECT code, date, close
+                FROM tb_macro
+                {where_sql}
+                ORDER BY date DESC, code ASC
+                LIMIT :limit
+            ) sub
+            ORDER BY date ASC, code ASC
+        """
+    else:
+        sql = f"""
+            SELECT code, date, close
+            FROM tb_macro
+            {where_sql}
+            ORDER BY code ASC, date ASC
+        """
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+            cleaned = []
+            for r in rows:
+                item = dict(r)
+                val = item.get("close")
+                if isinstance(val, float) and (math.isnan(val) or math.isinf(val)):
+                    item["close"] = None
+                cleaned.append(item)
+            return cleaned
+    except Exception as e:
+        print(f"PostgreSQL tb_macro 조회 오류: {e}")
+        return []
+
+
+def select_tb_macro_last_date(code: str):
+    """특정 매크로 코드의 마지막 일자를 반환합니다."""
+    try:
+        with engine.connect() as conn:
+            return conn.execute(
+                text("SELECT MAX(date) FROM tb_macro WHERE code = :code"),
+                {"code": str(code).strip()},
+            ).scalar()
+    except Exception as e:
+        print(f"PostgreSQL tb_macro 최종 일자 조회 오류: {e}")
+        return None
 
 
 
@@ -459,6 +912,13 @@ def create_tb_naver_fin(verbose: bool = False) -> bool:
             "자본QOQ" DOUBLE PRECISION,
             "EPSQOQ" DOUBLE PRECISION,
 
+            "매출YOY" DOUBLE PRECISION,
+            "영업이익YOY" DOUBLE PRECISION,
+            "자본YOY" DOUBLE PRECISION,
+            "EPSYOY" DOUBLE PRECISION,
+
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
             PRIMARY KEY ("코드", "구분", "기간")
         )
     """
@@ -483,6 +943,7 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
 
     code = str(dict_total["코드"]).zfill(6)
     sector = dict_total.get("업종")
+    updated_at = dict_total.get("updated_at")
 
     rows = []
     for gubun in ("분기", "연도"):
@@ -521,6 +982,11 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
                 "op_qoq": 영업이익성장,
                 "eq_qoq": 자본성장,
                 "eps_qoq": EPS성장,
+                "sales_yoy": data.get("매출YOY"),
+                "op_yoy": data.get("영업이익YOY"),
+                "eq_yoy": data.get("자본YOY"),
+                "eps_yoy": data.get("EPSYOY"),
+                "updated_at": updated_at,
             })
 
     if not rows:
@@ -533,14 +999,18 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
             "영업이익률", "부채비율", "영업현금흐름", "투자현금흐름",
             "재무현금흐름", "FCF", "CAPEX", "ROE",
             "EPS", "PER", "BPS", "PBR", "배당", "업종",
-            "매출QOQ", "영업이익QOQ", "자본QOQ", "EPSQOQ"
+            "매출QOQ", "영업이익QOQ", "자본QOQ", "EPSQOQ",
+            "매출YOY", "영업이익YOY", "자본YOY", "EPSYOY",
+            updated_at
         ) VALUES (
             :code, :gubun, :period,
             :sales, :op_profit, :net_profit, :assets, :equity, :debt,
             :margin, :debt_ratio, :ocf, :icf,
             :fcf_fin, :fcf, :capex, :roe,
             :eps, :per, :bps, :pbr, :dividend, :sector,
-            :sales_qoq, :op_qoq, :eq_qoq, :eps_qoq
+            :sales_qoq, :op_qoq, :eq_qoq, :eps_qoq,
+            :sales_yoy, :op_yoy, :eq_yoy, :eps_yoy,
+            COALESCE(CAST(:updated_at AS TIMESTAMP), CURRENT_TIMESTAMP)
         )
         ON CONFLICT ("코드", "구분", "기간")
         DO UPDATE SET
@@ -567,7 +1037,12 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
             "매출QOQ" = EXCLUDED."매출QOQ",
             "영업이익QOQ" = EXCLUDED."영업이익QOQ",
             "자본QOQ" = EXCLUDED."자본QOQ",
-            "EPSQOQ" = EXCLUDED."EPSQOQ"
+            "EPSQOQ" = EXCLUDED."EPSQOQ",
+            "매출YOY" = EXCLUDED."매출YOY",
+            "영업이익YOY" = EXCLUDED."영업이익YOY",
+            "자본YOY" = EXCLUDED."자본YOY",
+            "EPSYOY" = EXCLUDED."EPSYOY",
+            updated_at = EXCLUDED.updated_at
     """)
 
     try:
@@ -581,6 +1056,85 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
     except Exception as e:
         print(f"PostgreSQL tb_naver_fin 저장 오류: {e}")
         return False
+
+def select_naver_fin(code):
+    """종목별 재무제표 조회 및 단계별 소요시간 측정."""
+    import time
+
+    total_start = time.perf_counter()
+    c = str(code).zfill(6)
+
+    sql = text("""
+        SELECT
+            a."코드", a."구분", a."기간",
+            a."매출", a."영업이익", a."당기순이익",
+            a."자산", a."자본", a."부채",
+            a."영업이익률", a."부채비율",
+            a."영업현금흐름", a."투자현금흐름",
+            a."재무현금흐름", a."FCF", a."CAPEX",
+            a."ROE", a."EPS", a."PER", a."BPS",
+            a."PBR", a."배당", a."업종",
+            b."시가총액",
+            a."매출QOQ", a."영업이익QOQ",
+            a."자본QOQ", a."EPSQOQ",
+            a."매출YOY", a."영업이익YOY",
+            a."자본YOY", a."EPSYOY",
+            a.updated_at
+        FROM tb_naver_fin a
+        LEFT JOIN tb_kospi b
+            ON a."코드" = b."코드"
+        WHERE a."코드" = :code
+        ORDER BY a."구분" DESC, a."기간" ASC
+    """)
+
+    connect_start = time.perf_counter()
+
+    try:
+        with engine.connect() as conn:
+            connect_time = time.perf_counter() - connect_start
+
+            execute_start = time.perf_counter()
+            result = conn.execute(sql, {"code": c})
+            execute_time = time.perf_counter() - execute_start
+
+            fetch_start = time.perf_counter()
+            rows = result.fetchall()
+            fetch_time = time.perf_counter() - fetch_start
+
+            convert_start = time.perf_counter()
+            df = pd.DataFrame(rows, columns=result.keys())
+            df = df.where(pd.notnull(df), None)
+            convert_time = time.perf_counter() - convert_start
+
+        total_time = time.perf_counter() - total_start
+
+        print(
+            f"[DB FIN] {c} | "
+            f"연결: {connect_time:.3f}s | "
+            f"실행: {execute_time:.3f}s | "
+            f"수신: {fetch_time:.3f}s | "
+            f"변환: {convert_time:.3f}s | "
+            f"전체: {total_time:.3f}s",
+            flush=True
+        )
+
+        return df
+
+    except Exception as e:
+        print(
+            f"PostgreSQL tb_naver_fin 조회 오류 [{c}]: {e}",
+            flush=True
+        )
+        return pd.DataFrame()
+
+
+
+
+
+
+
+
+
 
 
 
@@ -663,19 +1217,6 @@ def insert_tb_theme(list_theme, verbose: bool = False) -> bool:
     except Exception as e:
         print(f"PostgreSQL tb_theme 저장 오류: {e}")
         return False
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # ============================================================
@@ -880,3 +1421,2414 @@ def select_st_hoga(mode: str):
     except Exception as e:
         print(f"PostgreSQL select_st_hoga 조회 오류: {e}")
         return []
+
+
+# 관심 종목
+
+def create_tb_gwansim():
+    sql_group = text("""
+        CREATE TABLE IF NOT EXISTS tb_gwansim_group (
+            group_id SERIAL PRIMARY KEY,
+            group_name VARCHAR(100) NOT NULL,
+            order_no INTEGER NOT NULL DEFAULT 0,
+            reg_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+
+    sql_stock = text("""
+        CREATE TABLE IF NOT EXISTS tb_gwansim_stock (
+            group_id INTEGER NOT NULL REFERENCES tb_gwansim_group(group_id) ON DELETE CASCADE,
+            shcode VARCHAR(20) NOT NULL,
+            order_no INTEGER NOT NULL DEFAULT 0,
+            reg_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (group_id, shcode)
+        );
+    """)
+
+    sql_idx = text("""
+        CREATE INDEX IF NOT EXISTS idx_gwansim_stock_group
+        ON tb_gwansim_stock (group_id);
+    """)
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(sql_group)
+            conn.execute(sql_stock)
+            conn.execute(sql_idx)
+        print("✅ 관심 종목 시스템 테이블 및 인덱스 생성 완료!")
+        return True
+    except Exception as e:
+        print(f"❌ 테이블 생성 중 오류 발생: {e}")
+        return False
+
+
+def select_tb_gwansim_group():
+    sql = text("""
+        SELECT group_id, group_name, order_no, reg_date
+        FROM tb_gwansim_group
+        ORDER BY order_no ASC, group_id ASC
+    """)
+    try:
+        with engine.connect() as conn:
+            return conn.execute(sql).fetchall()
+    except Exception as e:
+        print(f"관심그룹 조회 중 오류 발생: {e}")
+        return []
+
+
+def insert_tb_gwansim_group(group_name):
+    create_tb_gwansim()
+    sql = text("""
+        INSERT INTO tb_gwansim_group (group_name, order_no, reg_date)
+        VALUES (
+            :group_name,
+            COALESCE((SELECT MAX(order_no) FROM tb_gwansim_group), 0) + 1,
+            CURRENT_TIMESTAMP
+        )
+        RETURNING group_id
+    """)
+    with engine.begin() as conn:
+        return conn.execute(sql, {"group_name": str(group_name).strip()}).scalar()
+
+
+def update_gwansim_group_order(group_id_list):
+    try:
+        with engine.begin() as conn:
+            for index, g_id in enumerate(group_id_list):
+                conn.execute(
+                    text("""
+                        UPDATE tb_gwansim_group
+                        SET order_no = :order_no
+                        WHERE group_id = :group_id
+                    """),
+                    {"order_no": index + 1, "group_id": int(g_id)},
+                )
+        return True
+    except Exception as e:
+        print(f"그룹 DB 순서 업데이트 중 오류 발생: {e}")
+        return False
+
+
+def delete_gwansim_group(group_id):
+    try:
+        gid = int(group_id)
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM tb_gwansim_stock WHERE group_id = :gid"), {"gid": gid})
+            conn.execute(text("DELETE FROM tb_gwansim_group WHERE group_id = :gid"), {"gid": gid})
+        return True
+    except Exception as e:
+        print(f"그룹 삭제 중 DB 오류 발생: {e}")
+        return False
+
+
+def insert_tb_gwansim_stock(group_id, shcode):
+    create_tb_gwansim()
+    try:
+        gid = int(group_id)
+        code = str(shcode).strip()
+        with engine.begin() as conn:
+            exists = conn.execute(
+                text("""
+                    SELECT 1
+                    FROM tb_gwansim_stock
+                    WHERE group_id = :group_id AND shcode = :shcode
+                """),
+                {"group_id": gid, "shcode": code},
+            ).scalar()
+            if exists:
+                print(f"DEBUG: 이미 등록된 종목입니다. (Group: {group_id}, Code: {shcode})")
+                return False
+
+            next_no = (
+                conn.execute(
+                    text("""
+                        SELECT COALESCE(MAX(order_no), 0) + 1
+                        FROM tb_gwansim_stock
+                        WHERE group_id = :group_id
+                    """),
+                    {"group_id": gid},
+                ).scalar()
+                or 1
+            )
+
+            conn.execute(
+                text("""
+                    INSERT INTO tb_gwansim_stock (group_id, shcode, order_no, reg_date)
+                    VALUES (:group_id, :shcode, :order_no, CURRENT_TIMESTAMP)
+                """),
+                {"group_id": gid, "shcode": code, "order_no": int(next_no)},
+            )
+            print(f"DEBUG: 그룹({gid})에 종목({code}) 추가 완료 (순번: {next_no})")
+            return True
+    except Exception as e:
+        print(f"ERROR: insert_tb_gwansim_stock 오류: {e}")
+        return False
+
+
+def delete_tb_gwansim_stock(group_id, shcode):
+    sql = text("""
+        DELETE FROM tb_gwansim_stock
+        WHERE group_id = :group_id AND shcode = :shcode
+    """)
+    try:
+        with engine.begin() as conn:
+            conn.execute(sql, {"group_id": int(group_id), "shcode": str(shcode).strip()})
+        return True
+    except Exception as e:
+        print(f"ERROR: delete_tb_gwansim_stock 오류: {e}")
+        return False
+
+
+def update_gwansim_stock_order(group_id, shcode_list):
+    try:
+        gid = int(group_id)
+        with engine.begin() as conn:
+            for index, shcode in enumerate(shcode_list):
+                conn.execute(
+                    text("""
+                        UPDATE tb_gwansim_stock
+                        SET order_no = :order_no
+                        WHERE group_id = :group_id AND shcode = :shcode
+                    """),
+                    {"order_no": index + 1, "group_id": gid, "shcode": str(shcode).strip()},
+                )
+        return True
+    except Exception as e:
+        print(f"DB 순서 업데이트 중 오류 발생: {e}")
+        return False
+
+
+def insert_tb_gwansim_group_st(group_name, codes):
+    new_id = insert_tb_gwansim_group(group_name)
+    for code in codes or []:
+        if code:
+            insert_tb_gwansim_stock(new_id, code)
+    return new_id
+
+
+def select_tb_gwansim_stock(group_id):
+    sql = text("""
+        SELECT
+            k."코드",
+            k."종목명",
+            k."현재가",
+            k."등락률",
+            k."시가총액",
+            latest_rsi.rsi
+        FROM tb_gwansim_stock s
+        LEFT JOIN tb_kospi k
+            ON s.shcode = k."코드"
+        LEFT JOIN (
+            SELECT DISTINCT ON (code)
+                code,
+                ROUND(rsi14::numeric, 0) AS rsi
+            FROM tb_ilbong
+            WHERE rsi14 IS NOT NULL
+              AND code IN (SELECT shcode FROM tb_gwansim_stock WHERE group_id = :group_id)
+            ORDER BY code, date DESC
+        ) latest_rsi
+            ON s.shcode = latest_rsi.code
+        WHERE s.group_id = :group_id
+        ORDER BY s.order_no ASC, s.shcode ASC
+    """)
+    try:
+        with engine.connect() as conn:
+            return conn.execute(sql, {"group_id": int(group_id)}).fetchall()
+    except Exception as e:
+        print(f"관심종목 조회 중 오류 발생: {e}")
+        return []
+
+
+
+
+
+
+
+
+
+DEFAULT_CHECKBOXES = {
+    "toggleMA": True,
+    "toggleEMA26": False,
+    "toggleBollinger": False,
+    "toggleIlmok": False,
+    "toggleRSI": False,
+    "toggleMACD": True,
+    "toggleFlow": True,
+}
+
+
+def create_tb_checkbox(verbose: bool = False) -> bool:
+    sql = text("""
+        CREATE TABLE IF NOT EXISTS tb_checkbox (
+            checkbox_id VARCHAR(50) PRIMARY KEY,
+            checked BOOLEAN NOT NULL DEFAULT TRUE
+        )
+    """)
+    insert_default_sql = text("""
+        INSERT INTO tb_checkbox (checkbox_id, checked)
+        VALUES (:checkbox_id, :checked)
+        ON CONFLICT (checkbox_id) DO NOTHING
+    """)
+    try:
+        with engine.begin() as conn:
+            conn.execute(sql)
+            for checkbox_id, checked in DEFAULT_CHECKBOXES.items():
+                conn.execute(
+                    insert_default_sql,
+                    {"checkbox_id": checkbox_id, "checked": bool(checked)},
+                )
+        if verbose:
+            print("PostgreSQL: tb_checkbox 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_checkbox 생성 오류: {e}")
+        return False
+
+
+def update_tb_checkbox(checkbox_id: str, checked: bool) -> bool:
+    if not checkbox_id:
+        return False
+    try:
+        create_tb_checkbox()
+        sql = text("""
+            INSERT INTO tb_checkbox (checkbox_id, checked)
+            VALUES (:checkbox_id, :checked)
+            ON CONFLICT (checkbox_id)
+            DO UPDATE SET checked = EXCLUDED.checked
+        """)
+        with engine.begin() as conn:
+            conn.execute(
+                sql,
+                {"checkbox_id": str(checkbox_id), "checked": bool(checked)},
+            )
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_checkbox 저장 오류: {e}")
+        return False
+
+
+def select_tb_checkbox() -> dict:
+    try:
+        create_tb_checkbox()
+        sql = text("SELECT checkbox_id, checked FROM tb_checkbox")
+        with engine.connect() as conn:
+            rows = conn.execute(sql).fetchall()
+
+        result = dict(DEFAULT_CHECKBOXES)
+        for checkbox_id, checked in rows:
+            result[str(checkbox_id)] = bool(checked)
+        return result
+    except Exception as e:
+        print(f"PostgreSQL tb_checkbox 조회 오류: {e}")
+        return dict(DEFAULT_CHECKBOXES)
+
+
+
+
+
+
+def select_macd_strategy_stocks(mode: str = "buy") -> list[dict]:
+    if mode == "sell":
+        cond = "prev_macd >= prev_macd9 AND curr_macd < curr_macd9"
+    elif mode == "etc":
+        cond = (
+            "NOT ((prev_macd <= prev_macd9 AND curr_macd > curr_macd9) "
+            "OR (prev_macd >= prev_macd9 AND curr_macd < curr_macd9))"
+        )
+    else:
+        cond = "prev_macd <= prev_macd9 AND curr_macd > curr_macd9"
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(i.code AS TEXT), 6, '0') AS code,
+                i.macd,
+                i.macd9,
+                ROW_NUMBER() OVER (PARTITION BY i.code ORDER BY i.date DESC) AS rn
+            FROM tb_ilbong i
+            WHERE i.macd IS NOT NULL AND i.macd9 IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN macd END) AS curr_macd,
+                MAX(CASE WHEN rn = 1 THEN macd9 END) AS curr_macd9,
+                MAX(CASE WHEN rn = 2 THEN macd END) AS prev_macd,
+                MAX(CASE WHEN rn = 2 THEN macd9 END) AS prev_macd9
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE p.prev_macd IS NOT NULL
+          AND p.curr_macd IS NOT NULL
+          AND ({cond})
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_macd_series_by_codes(codes: list[str], limit_days: int = 150) -> dict[str, dict]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, date, macd, macd9
+        FROM (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                REPLACE(CAST(date AS TEXT), '-', '') AS date,
+                macd,
+                macd9,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+            FROM tb_ilbong
+            WHERE LPAD(CAST(code AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_days
+        ORDER BY code, date ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_days": limit_days}).mappings().all()
+        ]
+
+    result_map: dict[str, dict] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = {"date": [], "macd": [], "macd9": []}
+        result_map[c]["date"].append(str(r["date"] or ""))
+        result_map[c]["macd"].append(float(r["macd"]) if r["macd"] is not None else None)
+        result_map[c]["macd9"].append(float(r["macd9"]) if r["macd9"] is not None else None)
+    return result_map
+
+
+
+
+
+
+
+
+
+
+
+
+
+def select_hoga_strategy_stocks(mode: str = "buy") -> list[dict]:
+    if mode == "sell":
+        where_clause = """
+            COALESCE(h.offer_rem1, 0) + COALESCE(h.offer_rem2, 0)
+            > COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
+        """
+    elif mode == "etc":
+        where_clause = "TRUE"
+    else:  # buy: 매수 1, 2호가 잔량이 매도 1, 2호가 잔량보다 큰 경우
+        where_clause = """
+            COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
+            > COALESCE(h.offer_rem1, 0) + COALESCE(h.offer_rem2, 0)
+        """
+
+    cols = [
+        "LPAD(CAST(h.code AS TEXT), 6, '0') AS code",
+        'COALESCE(k."종목명", LPAD(CAST(h.code AS TEXT), 6, \'0\')) AS name',
+    ]
+    for i in range(1, 11):
+        cols.append(f"h.offer{i}")
+        cols.append(f"h.offer_rem{i}")
+        cols.append(f"h.bid{i}")
+        cols.append(f"h.bid_rem{i}")
+    cols.append("h.updated_at")
+
+    sql = text(f"""
+        SELECT
+            {", ".join(cols)}
+        FROM tb_hoga h
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = LPAD(CAST(h.code AS TEXT), 6, '0')
+        WHERE {where_clause}
+        ORDER BY COALESCE(k."순위", 999999), h.code
+    """)
+
+    with engine.connect() as conn:
+        rows = [dict(r) for r in conn.execute(sql).mappings().all()]
+
+    rem_keys = [f"offer_rem{i}" for i in range(1, 11)] + [f"bid_rem{i}" for i in range(1, 11)]
+    for row in rows:
+        vals = [float(row.get(k) or 0) for k in rem_keys]
+        row["max_rem"] = max(vals) if vals and max(vals) > 0 else 1
+        if row.get("updated_at") is not None:
+            row["updated_at"] = str(row["updated_at"])
+
+    return rows
+
+
+
+
+
+
+
+
+
+
+
+
+
+def select_rsi_strategy_stocks(mode: str = "buy") -> list[dict]:
+    if mode == "sell":
+        cond = "prev_rsi >= 70 AND curr_rsi < prev_rsi"
+    elif mode == "etc":
+        cond = (
+            "NOT ((prev_rsi <= 30 AND curr_rsi > prev_rsi) "
+            "OR (prev_rsi >= 70 AND curr_rsi < prev_rsi))"
+        )
+    else:  # buy: RSI가 30 이하에서 상승하면 매수
+        cond = "prev_rsi <= 30 AND curr_rsi > prev_rsi"
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(i.code AS TEXT), 6, '0') AS code,
+                i.rsi14,
+                ROW_NUMBER() OVER (PARTITION BY i.code ORDER BY i.date DESC) AS rn
+            FROM tb_ilbong i
+            WHERE i.rsi14 IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN rsi14 END) AS curr_rsi,
+                MAX(CASE WHEN rn = 2 THEN rsi14 END) AS prev_rsi
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE p.prev_rsi IS NOT NULL
+          AND p.curr_rsi IS NOT NULL
+          AND ({cond})
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+
+
+
+def select_rsi_series_by_codes(codes: list[str], limit_days: int = 150) -> dict[str, dict]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, date, rsi14
+        FROM (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                REPLACE(CAST(date AS TEXT), '-', '') AS date,
+                rsi14,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+            FROM tb_ilbong
+            WHERE LPAD(CAST(code AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_days
+        ORDER BY code, date ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_days": limit_days}).mappings().all()
+        ]
+
+    result_map: dict[str, dict] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = {"date": [], "rsi14": []}
+        result_map[c]["date"].append(str(r["date"] or ""))
+        val = r["rsi14"]
+        if val is None:
+            cleaned = None
+        else:
+            f = float(val)
+            cleaned = None if (math.isnan(f) or math.isinf(f)) else f
+        result_map[c]["rsi14"].append(cleaned)
+    return result_map
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def select_bol_strategy_stocks(mode: str = "buy") -> list[dict]:
+    if mode == "sell":
+        cond = "prev_close >= prev_bol_u AND curr_close < curr_bol_u"
+    elif mode == "etc":
+        cond = (
+            "NOT ((prev_close <= prev_bol_l AND curr_close > curr_bol_l) "
+            "OR (prev_close >= prev_bol_u AND curr_close < curr_bol_u))"
+        )
+    else:  # buy: 볼린저 하단 돌파/반등
+        cond = "prev_close <= prev_bol_l AND curr_close > curr_bol_l"
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(i.code AS TEXT), 6, '0') AS code,
+                i.close,
+                i.bol_u,
+                i.bol_l,
+                ROW_NUMBER() OVER (PARTITION BY i.code ORDER BY i.date DESC) AS rn
+            FROM tb_ilbong i
+            WHERE i.close IS NOT NULL
+              AND i.bol_u IS NOT NULL
+              AND i.bol_l IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN close END) AS curr_close,
+                MAX(CASE WHEN rn = 2 THEN close END) AS prev_close,
+                MAX(CASE WHEN rn = 1 THEN bol_u END) AS curr_bol_u,
+                MAX(CASE WHEN rn = 2 THEN bol_u END) AS prev_bol_u,
+                MAX(CASE WHEN rn = 1 THEN bol_l END) AS curr_bol_l,
+                MAX(CASE WHEN rn = 2 THEN bol_l END) AS prev_bol_l
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE p.prev_close IS NOT NULL
+          AND p.curr_close IS NOT NULL
+          AND p.prev_bol_u IS NOT NULL
+          AND p.curr_bol_u IS NOT NULL
+          AND p.prev_bol_l IS NOT NULL
+          AND p.curr_bol_l IS NOT NULL
+          AND ({cond})
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_bol_series_by_codes(codes: list[str], limit_days: int = 150) -> dict[str, dict]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, date, open, high, low, close, bol_u, bol_l, ma20, ma60, ma120
+        FROM (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                REPLACE(CAST(date AS TEXT), '-', '') AS date,
+                open,
+                high,
+                low,
+                close,
+                bol_u,
+                bol_l,
+                ma20,
+                ma60,
+                ma120,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+            FROM tb_ilbong
+            WHERE LPAD(CAST(code AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_days
+        ORDER BY code, date ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_days": limit_days}).mappings().all()
+        ]
+
+    fields = ["open", "high", "low", "close", "bol_u", "bol_l", "ma20", "ma60", "ma120"]
+    result_map: dict[str, dict] = {}
+
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = {"date": []}
+            for col in fields:
+                result_map[c][col] = []
+
+        result_map[c]["date"].append(str(r["date"] or ""))
+        for col in fields:
+            raw = r.get(col)
+            if raw is None:
+                cleaned = None
+            else:
+                f = float(raw)
+                cleaned = None if (math.isnan(f) or math.isinf(f)) else f
+            result_map[c][col].append(cleaned)
+
+    return result_map
+
+
+
+def select_ilmok_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_condition = """
+        ilmok_dolpa = '상향돌파'
+        AND COALESCE(dolpa3, '') <> '상향돌파'
+        AND COALESCE(dolpa5, '') <> '상향돌파'
+        AND COALESCE(dolpa10, '') <> '상향돌파'
+    """
+
+    sell_condition = """
+        ilmok_dolpa = '하향돌파'
+        AND COALESCE(dolpa3, '') <> '하향돌파'
+        AND COALESCE(dolpa5, '') <> '하향돌파'
+        AND COALESCE(dolpa10, '') <> '하향돌파'
+    """
+
+    if mode == "sell":
+        condition = f"row_no = 1 AND ({sell_condition})"
+    elif mode == "etc":
+        condition = f"""
+            row_no = 1
+            AND (
+                ilmok_dolpa IS NULL
+                OR ilmok_dolpa NOT IN ('상향돌파', '하향돌파')
+                OR (
+                    NOT ({buy_condition})
+                    AND NOT ({sell_condition})
+                )
+            )
+        """
+    else:
+        condition = f"row_no = 1 AND ({buy_condition})"
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                ilmok_dolpa,
+                LAG(ilmok_dolpa, 3) OVER (PARTITION BY code ORDER BY date) AS dolpa3,
+                LAG(ilmok_dolpa, 5) OVER (PARTITION BY code ORDER BY date) AS dolpa5,
+                LAG(ilmok_dolpa, 10) OVER (PARTITION BY code ORDER BY date) AS dolpa10,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS row_no
+            FROM tb_ilbong
+        )
+        SELECT
+            r.code,
+            COALESCE(k."종목명", r.code) AS name
+        FROM ranked r
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = r.code
+        WHERE {condition}
+        ORDER BY COALESCE(k."순위", 999999), r.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(row) for row in conn.execute(sql).mappings().all()]
+
+
+def select_ilmok_series_by_codes(codes: list[str], limit_days: int = 150) -> dict[str, dict]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, date, open, high, low, close, ilmok_a, ilmok_b, ilmok_dolpa, ilmok_yang
+        FROM (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                REPLACE(CAST(date AS TEXT), '-', '') AS date,
+                open,
+                high,
+                low,
+                close,
+                ilmok_a,
+                ilmok_b,
+                ilmok_dolpa,
+                ilmok_yang,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+            FROM tb_ilbong
+            WHERE LPAD(CAST(code AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_days
+        ORDER BY code, date ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(row)
+            for row in conn.execute(sql, {"codes": clean_codes, "limit_days": limit_days}).mappings().all()
+        ]
+
+    num_fields = ["open", "high", "low", "close", "ilmok_a", "ilmok_b"]
+    str_fields = ["ilmok_dolpa", "ilmok_yang"]
+    result_map: dict[str, dict] = {}
+
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = {"date": []}
+            for col in num_fields + str_fields:
+                result_map[c][col] = []
+
+        result_map[c]["date"].append(str(r["date"] or ""))
+        for col in num_fields:
+            raw = r.get(col)
+            if raw is None:
+                cleaned = None
+            else:
+                f = float(raw)
+                cleaned = None if (math.isnan(f) or math.isinf(f)) else f
+            result_map[c][col].append(cleaned)
+
+        for col in str_fields:
+            raw = r.get(col)
+            result_map[c][col].append(None if raw is None else str(raw))
+
+    return result_map
+
+
+
+
+
+
+
+
+
+
+
+def select_vol_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_condition = """
+        row_no = 1
+        AND vol15 > vol7
+        AND vol15 > vol3
+        AND vol10 > vol3
+        AND vol7 > vol3
+        AND vol5 > vol1
+        AND vol3 > vol1
+        AND vol2 > vol1
+        AND volume >= vol1 * 2
+    """
+
+    sell_condition = """
+        row_no = 1
+        AND vol15 < vol7
+        AND vol15 < vol3
+        AND vol10 < vol3
+        AND vol7 < vol3
+        AND vol5 < vol1
+        AND vol3 < vol1
+        AND vol2 < vol1
+        AND volume <= vol1 * 0.5
+    """
+
+    if mode == "sell":
+        condition = sell_condition
+    elif mode == "etc":
+        condition = f"""
+            row_no = 1
+            AND NOT ({buy_condition.replace('row_no = 1\n        AND ', '')})
+            AND NOT ({sell_condition.replace('row_no = 1\n        AND ', '')})
+        """
+    else:
+        condition = buy_condition
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                volume,
+                LAG(volume, 1) OVER (PARTITION BY code ORDER BY date) AS vol1,
+                LAG(volume, 2) OVER (PARTITION BY code ORDER BY date) AS vol2,
+                LAG(volume, 3) OVER (PARTITION BY code ORDER BY date) AS vol3,
+                LAG(volume, 5) OVER (PARTITION BY code ORDER BY date) AS vol5,
+                LAG(volume, 7) OVER (PARTITION BY code ORDER BY date) AS vol7,
+                LAG(volume, 10) OVER (PARTITION BY code ORDER BY date) AS vol10,
+                LAG(volume, 15) OVER (PARTITION BY code ORDER BY date) AS vol15,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS row_no
+            FROM tb_ilbong
+        )
+        SELECT
+            r.code,
+            COALESCE(k."종목명", r.code) AS name
+        FROM ranked r
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = r.code
+        WHERE {condition}
+        ORDER BY COALESCE(k."순위", 999999), r.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(row) for row in conn.execute(sql).mappings().all()]
+
+
+def select_vol_series_by_codes(codes: list[str], limit_days: int = 150) -> dict[str, dict]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, date, open, high, low, close, volume, ma20
+        FROM (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                REPLACE(CAST(date AS TEXT), '-', '') AS date,
+                open,
+                high,
+                low,
+                close,
+                volume,
+                ma20,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+            FROM tb_ilbong
+            WHERE LPAD(CAST(code AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_days
+        ORDER BY code, date ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(row)
+            for row in conn.execute(sql, {"codes": clean_codes, "limit_days": limit_days}).mappings().all()
+        ]
+
+    fields = ["open", "high", "low", "close", "volume", "ma20"]
+    result_map: dict[str, dict] = {}
+
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = {"date": []}
+            for col in fields:
+                result_map[c][col] = []
+
+        result_map[c]["date"].append(str(r["date"] or ""))
+        for col in fields:
+            raw = r.get(col)
+            if raw is None:
+                cleaned = None
+            else:
+                f = float(raw)
+                cleaned = None if (math.isnan(f) or math.isinf(f)) else f
+            result_map[c][col].append(cleaned)
+
+    return result_map
+
+
+
+
+
+
+
+def select_ma5_strategy_stocks(mode: str = "buy") -> list[dict]:
+    if mode == "sell":
+        cond = "prev_close >= prev_ma5 AND curr_close < curr_ma5"
+    elif mode == "etc":
+        cond = (
+            "NOT ((prev_close <= prev_ma5 AND curr_close > curr_ma5) "
+            "OR (prev_close >= prev_ma5 AND curr_close < curr_ma5))"
+        )
+    else:  # buy: 종가가 5일선 하향/이탈 상태에서 상향 돌파/반등
+        cond = "prev_close <= prev_ma5 AND curr_close > curr_ma5"
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(i.code AS TEXT), 6, '0') AS code,
+                i.close,
+                i.ma5,
+                ROW_NUMBER() OVER (PARTITION BY i.code ORDER BY i.date DESC) AS rn
+            FROM tb_ilbong i
+            WHERE i.close IS NOT NULL
+              AND i.ma5 IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN close END) AS curr_close,
+                MAX(CASE WHEN rn = 2 THEN close END) AS prev_close,
+                MAX(CASE WHEN rn = 1 THEN ma5 END) AS curr_ma5,
+                MAX(CASE WHEN rn = 2 THEN ma5 END) AS prev_ma5
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE p.prev_close IS NOT NULL
+          AND p.curr_close IS NOT NULL
+          AND p.prev_ma5 IS NOT NULL
+          AND p.curr_ma5 IS NOT NULL
+          AND ({cond})
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_ma5_series_by_codes(codes: list[str], limit_days: int = 150) -> dict[str, dict]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, date, open, high, low, close, ma5, ma20
+        FROM (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                REPLACE(CAST(date AS TEXT), '-', '') AS date,
+                open,
+                high,
+                low,
+                close,
+                ma5,
+                ma20,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+            FROM tb_ilbong
+            WHERE LPAD(CAST(code AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_days
+        ORDER BY code, date ASC
+    """)
+
+
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_days": limit_days}).mappings().all()
+        ]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    fields = ["open", "high", "low", "close", "ma5", "ma20"]
+    result_map: dict[str, dict] = {}
+
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = {"date": []}
+            for col in fields:
+                result_map[c][col] = []
+
+        result_map[c]["date"].append(str(r["date"] or ""))
+        for col in fields:
+            raw = r.get(col)
+            if raw is None:
+                cleaned = None
+            else:
+                f = float(raw)
+                cleaned = None if (math.isnan(f) or math.isinf(f)) else f
+            result_map[c][col].append(cleaned)
+
+    return result_map
+
+
+
+
+
+
+def select_ma20_strategy_stocks(mode: str = "buy") -> list[dict]:
+    if mode == "sell":
+        cond = "prev_close >= prev_ma20 AND curr_close < curr_ma20"
+    elif mode == "etc":
+        cond = (
+            "NOT ((prev_close <= prev_ma20 AND curr_close > curr_ma20) "
+            "OR (prev_close >= prev_ma20 AND curr_close < curr_ma20))"
+        )
+    else:  # buy: 종가가 20일선 상향 돌파/반등
+        cond = "prev_close <= prev_ma20 AND curr_close > curr_ma20"
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(i.code AS TEXT), 6, '0') AS code,
+                i.close,
+                i.ma20,
+                ROW_NUMBER() OVER (PARTITION BY i.code ORDER BY i.date DESC) AS rn
+            FROM tb_ilbong i
+            WHERE i.close IS NOT NULL
+              AND i.ma20 IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN close END) AS curr_close,
+                MAX(CASE WHEN rn = 2 THEN close END) AS prev_close,
+                MAX(CASE WHEN rn = 1 THEN ma20 END) AS curr_ma20,
+                MAX(CASE WHEN rn = 2 THEN ma20 END) AS prev_ma20
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE p.prev_close IS NOT NULL
+          AND p.curr_close IS NOT NULL
+          AND p.prev_ma20 IS NOT NULL
+          AND p.curr_ma20 IS NOT NULL
+          AND ({cond})
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_ma20_series_by_codes(codes: list[str], limit_days: int = 150) -> dict[str, dict]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, date, open, high, low, close, ma20, ma60
+        FROM (
+            SELECT
+                LPAD(CAST(code AS TEXT), 6, '0') AS code,
+                REPLACE(CAST(date AS TEXT), '-', '') AS date,
+                open,
+                high,
+                low,
+                close,
+                ma20,
+                ma60,
+                ROW_NUMBER() OVER (PARTITION BY code ORDER BY date DESC) AS rn
+            FROM tb_ilbong
+            WHERE LPAD(CAST(code AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_days
+        ORDER BY code, date ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_days": limit_days}).mappings().all()
+        ]
+
+    fields = ["open", "high", "low", "close", "ma20", "ma60"]
+    result_map: dict[str, dict] = {}
+
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = {"date": []}
+            for col in fields:
+                result_map[c][col] = []
+
+        result_map[c]["date"].append(str(r["date"] or ""))
+        for col in fields:
+            raw = r.get(col)
+            if raw is None:
+                cleaned = None
+            else:
+                f = float(raw)
+                cleaned = None if (math.isnan(f) or math.isinf(f)) else f
+            result_map[c][col].append(cleaned)
+
+    return result_map
+
+
+
+
+def select_sales_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_sales IS NOT NULL
+        AND curr_sales IS NOT NULL
+        AND prev_sales > 0
+        AND curr_sales > prev_sales
+    """
+
+    sell_cond = """
+        prev_sales IS NOT NULL
+        AND curr_sales IS NOT NULL
+        AND prev_sales > 0
+        AND curr_sales < prev_sales
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: 직전 기간 대비 매출 증가
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."매출",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0'), f."구분"
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."매출" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "매출" END) AS curr_sales,
+                MAX(CASE WHEN rn = 2 THEN "매출" END) AS prev_sales
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_sales_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "매출", "영업이익"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "매출",
+                "영업이익",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        sales_raw = r.get("매출")
+        profit_raw = r.get("영업이익")
+
+        sales_val = None
+        if sales_raw is not None:
+            f_sales = float(sales_raw)
+            sales_val = None if (math.isnan(f_sales) or math.isinf(f_sales)) else f_sales
+
+        profit_val = None
+        if profit_raw is not None:
+            f_profit = float(profit_raw)
+            profit_val = None if (math.isnan(f_profit) or math.isinf(f_profit)) else f_profit
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "매출": sales_val,
+            "영업이익": profit_val,
+        })
+
+    return result_map
+
+
+
+def select_salesqoq_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_sales_qoq IS NOT NULL
+        AND curr_sales_qoq IS NOT NULL
+        AND curr_sales_qoq > 0
+        AND curr_sales_qoq > prev_sales_qoq
+    """
+
+    sell_cond = """
+        prev_sales_qoq IS NOT NULL
+        AND curr_sales_qoq IS NOT NULL
+        AND curr_sales_qoq < 0
+        AND curr_sales_qoq < prev_sales_qoq
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: 매출 QoQ 양수이면서 직전 기간 대비 성장률 확대
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."매출QOQ",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."매출QOQ" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "매출QOQ" END) AS curr_sales_qoq,
+                MAX(CASE WHEN rn = 2 THEN "매출QOQ" END) AS prev_sales_qoq
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_salesqoq_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "매출QOQ", "영업이익QOQ"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "매출QOQ",
+                "영업이익QOQ",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        sales_qoq_raw = r.get("매출QOQ")
+        profit_qoq_raw = r.get("영업이익QOQ")
+
+        sales_qoq_val = None
+        if sales_qoq_raw is not None:
+            f_sales_qoq = float(sales_qoq_raw)
+            sales_qoq_val = None if (math.isnan(f_sales_qoq) or math.isinf(f_sales_qoq)) else f_sales_qoq
+
+        profit_qoq_val = None
+        if profit_qoq_raw is not None:
+            f_profit_qoq = float(profit_qoq_raw)
+            profit_qoq_val = None if (math.isnan(f_profit_qoq) or math.isinf(f_profit_qoq)) else f_profit_qoq
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "매출QOQ": sales_qoq_val,
+            "영업이익QOQ": profit_qoq_val,
+        })
+
+    return result_map
+
+
+
+
+
+
+
+
+
+
+
+
+
+def select_sales_strategy_stocks_year(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_sales IS NOT NULL
+        AND curr_sales IS NOT NULL
+        AND prev_sales > 0
+        AND curr_sales > prev_sales
+        AND prev_profit IS NOT NULL
+        AND curr_profit IS NOT NULL
+        AND curr_profit > prev_profit
+    """
+
+    sell_cond = """
+        prev_sales IS NOT NULL
+        AND curr_sales IS NOT NULL
+        AND prev_sales > 0
+        AND curr_sales < prev_sales
+        AND prev_profit IS NOT NULL
+        AND curr_profit IS NOT NULL
+        AND curr_profit < prev_profit
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."매출",
+                f."영업이익",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0'), f."구분"
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '연도'
+              AND f."매출" IS NOT NULL
+              AND f."영업이익" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "매출" END) AS curr_sales,
+                MAX(CASE WHEN rn = 2 THEN "매출" END) AS prev_sales,
+                MAX(CASE WHEN rn = 1 THEN "영업이익" END) AS curr_profit,
+                MAX(CASE WHEN rn = 2 THEN "영업이익" END) AS prev_profit
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_sales_series_by_codes_year(codes: list[str], limit_periods: int = 5) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "매출", "영업이익"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "매출",
+                "영업이익",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '연도'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        sales_raw = r.get("매출")
+        profit_raw = r.get("영업이익")
+
+        sales_val = None
+        if sales_raw is not None:
+            f_sales = float(sales_raw)
+            sales_val = None if (math.isnan(f_sales) or math.isinf(f_sales)) else f_sales
+
+        profit_val = None
+        if profit_raw is not None:
+            f_profit = float(profit_raw)
+            profit_val = None if (math.isnan(f_profit) or math.isinf(f_profit)) else f_profit
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "매출": sales_val,
+            "영업이익": profit_val,
+        })
+
+    return result_map
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+def select_asset_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_asset IS NOT NULL
+        AND curr_asset IS NOT NULL
+        AND prev_asset > 0
+        AND curr_asset > prev_asset
+    """
+
+    sell_cond = """
+        prev_asset IS NOT NULL
+        AND curr_asset IS NOT NULL
+        AND prev_asset > 0
+        AND curr_asset < prev_asset
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: 직전 분기 대비 자산 증가
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."자산",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."자산" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "자산" END) AS curr_asset,
+                MAX(CASE WHEN rn = 2 THEN "자산" END) AS prev_asset
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_asset_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "자산", "부채"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "자산",
+                "부채",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        asset_raw = r.get("자산")
+        debt_raw = r.get("부채")
+
+        asset_val = None
+        if asset_raw is not None:
+            f_asset = float(asset_raw)
+            asset_val = None if (math.isnan(f_asset) or math.isinf(f_asset)) else f_asset
+
+        debt_val = None
+        if debt_raw is not None:
+            f_debt = float(debt_raw)
+            debt_val = None if (math.isnan(f_debt) or math.isinf(f_debt)) else f_debt
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "자산": asset_val,
+            "부채": debt_val,
+        })
+
+    return result_map
+
+
+
+
+def select_cf_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        curr_ocf IS NOT NULL
+        AND curr_fcf IS NOT NULL
+        AND curr_ocf > 0
+        AND curr_fcf > 0
+        AND (prev_ocf IS NULL OR curr_ocf >= prev_ocf)
+    """
+
+    sell_cond = """
+        curr_ocf IS NOT NULL
+        AND curr_fcf IS NOT NULL
+        AND (curr_ocf < 0 OR curr_fcf < 0)
+        AND (prev_ocf IS NULL OR curr_ocf <= prev_ocf)
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: 영업현금흐름 및 FCF 양수 + 개선/유지
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."영업현금흐름",
+                f."FCF",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."영업현금흐름" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "영업현금흐름" END) AS curr_ocf,
+                MAX(CASE WHEN rn = 2 THEN "영업현금흐름" END) AS prev_ocf,
+                MAX(CASE WHEN rn = 1 THEN "FCF" END) AS curr_fcf
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_cf_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "영업현금흐름", "투자현금흐름", "재무현금흐름", "FCF"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "영업현금흐름",
+                "투자현금흐름",
+                "재무현금흐름",
+                "FCF",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    num_cols = ["영업현금흐름", "투자현금흐름", "재무현금흐름", "FCF"]
+    result_map: dict[str, list[dict]] = {}
+
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        item = {"기간": str(r.get("기간") or "")}
+        for col in num_cols:
+            raw = r.get(col)
+            if raw is None:
+                item[col] = None
+            else:
+                f = float(raw)
+                item[col] = None if (math.isnan(f) or math.isinf(f)) else f
+
+        result_map[c].append(item)
+
+    return result_map
+
+
+
+
+
+def select_eps_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_eps IS NOT NULL
+        AND curr_eps IS NOT NULL
+        AND curr_eps > 0
+        AND curr_eps > prev_eps
+    """
+
+    sell_cond = """
+        prev_eps IS NOT NULL
+        AND curr_eps IS NOT NULL
+        AND curr_eps < prev_eps
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: 직전 분기 대비 EPS 증가 및 양수
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."EPS",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."EPS" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "EPS" END) AS curr_eps,
+                MAX(CASE WHEN rn = 2 THEN "EPS" END) AS prev_eps
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_eps_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "EPS"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "EPS",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        eps_raw = r.get("EPS")
+        eps_val = None
+        if eps_raw is not None:
+            f_eps = float(eps_raw)
+            eps_val = None if (math.isnan(f_eps) or math.isinf(f_eps)) else f_eps
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "EPS": eps_val,
+        })
+
+    return result_map
+
+
+
+
+
+
+
+
+
+
+def select_epsqoq_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_eps_qoq IS NOT NULL
+        AND curr_eps_qoq IS NOT NULL
+        AND curr_eps_qoq > 0
+        AND curr_eps_qoq > prev_eps_qoq
+    """
+
+    sell_cond = """
+        prev_eps_qoq IS NOT NULL
+        AND curr_eps_qoq IS NOT NULL
+        AND curr_eps_qoq < 0
+        AND curr_eps_qoq < prev_eps_qoq
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: EPS QoQ 양수이면서 직전 기간 대비 성장률 확대
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."EPSQOQ",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."EPSQOQ" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "EPSQOQ" END) AS curr_eps_qoq,
+                MAX(CASE WHEN rn = 2 THEN "EPSQOQ" END) AS prev_eps_qoq
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_epsqoq_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "EPSQOQ"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "EPSQOQ",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        eps_qoq_raw = r.get("EPSQOQ")
+        eps_qoq_val = None
+        if eps_qoq_raw is not None:
+            f_eps_qoq = float(eps_qoq_raw)
+            eps_qoq_val = None if (math.isnan(f_eps_qoq) or math.isinf(f_eps_qoq)) else f_eps_qoq
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "EPSQOQ": eps_qoq_val,
+        })
+
+    return result_map
+
+
+
+
+
+def select_margin_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_margin IS NOT NULL
+        AND curr_margin IS NOT NULL
+        AND curr_margin > 0
+        AND curr_margin > prev_margin
+    """
+
+    sell_cond = """
+        prev_margin IS NOT NULL
+        AND curr_margin IS NOT NULL
+        AND curr_margin < prev_margin
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: 영업이익률 양수이면서 직전 분기 대비 개선
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."영업이익률",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."영업이익률" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "영업이익률" END) AS curr_margin,
+                MAX(CASE WHEN rn = 2 THEN "영업이익률" END) AS prev_margin
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_margin_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "영업이익률"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "영업이익률",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        margin_raw = r.get("영업이익률")
+        margin_val = None
+        if margin_raw is not None:
+            f_margin = float(margin_raw)
+            margin_val = None if (math.isnan(f_margin) or math.isinf(f_margin)) else f_margin
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "영업이익률": margin_val,
+        })
+
+    return result_map
+
+
+
+
+def select_roe_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_roe IS NOT NULL
+        AND curr_roe IS NOT NULL
+        AND curr_roe > 0
+        AND curr_roe > prev_roe
+    """
+
+    sell_cond = """
+        prev_roe IS NOT NULL
+        AND curr_roe IS NOT NULL
+        AND curr_roe < prev_roe
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: ROE 양수이면서 직전 분기 대비 개선
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."ROE",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."ROE" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "ROE" END) AS curr_roe,
+                MAX(CASE WHEN rn = 2 THEN "ROE" END) AS prev_roe
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_roe_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "ROE"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "ROE",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        roe_raw = r.get("ROE")
+        roe_val = None
+        if roe_raw is not None:
+            f_roe = float(roe_raw)
+            roe_val = None if (math.isnan(f_roe) or math.isinf(f_roe)) else f_roe
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "ROE": roe_val,
+        })
+
+    return result_map
+
+
+def select_dept_strategy_stocks(mode: str = "buy") -> list[dict]:
+    buy_cond = """
+        prev_dept IS NOT NULL
+        AND curr_dept IS NOT NULL
+        AND curr_dept < prev_dept
+    """
+
+    sell_cond = """
+        prev_dept IS NOT NULL
+        AND curr_dept IS NOT NULL
+        AND curr_dept > prev_dept
+    """
+
+    if mode == "sell":
+        cond = sell_cond
+    elif mode == "etc":
+        cond = f"NOT (({buy_cond}) OR ({sell_cond}))"
+    else:  # buy: 직전 분기 대비 부채비율 감소
+        cond = buy_cond
+
+    sql = text(f"""
+        WITH ranked AS (
+            SELECT
+                LPAD(CAST(f."코드" AS TEXT), 6, '0') AS code,
+                f."기간",
+                f."부채비율",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST(f."코드" AS TEXT), 6, '0')
+                    ORDER BY f."기간" DESC
+                ) AS rn
+            FROM tb_naver_fin f
+            WHERE f."구분" = '분기'
+              AND f."부채비율" IS NOT NULL
+        ),
+        pivoted AS (
+            SELECT
+                code,
+                MAX(CASE WHEN rn = 1 THEN "부채비율" END) AS curr_dept,
+                MAX(CASE WHEN rn = 2 THEN "부채비율" END) AS prev_dept
+            FROM ranked
+            WHERE rn <= 2
+            GROUP BY code
+        )
+        SELECT
+            p.code,
+            COALESCE(k."종목명", p.code) AS name
+        FROM pivoted p
+        LEFT JOIN tb_kospi k
+            ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+        WHERE {cond}
+        ORDER BY COALESCE(k."순위", 999999), p.code
+    """)
+
+    with engine.connect() as conn:
+        return [dict(r) for r in conn.execute(sql).mappings().all()]
+
+
+def select_dept_series_by_codes(codes: list[str], limit_periods: int = 8) -> dict[str, list[dict]]:
+    clean_codes = [str(c).strip().zfill(6) for c in codes if str(c).strip()]
+    if not clean_codes:
+        return {}
+
+    sql = text("""
+        SELECT code, "기간", "부채비율"
+        FROM (
+            SELECT
+                LPAD(CAST("코드" AS TEXT), 6, '0') AS code,
+                "기간",
+                "부채비율",
+                ROW_NUMBER() OVER (
+                    PARTITION BY LPAD(CAST("코드" AS TEXT), 6, '0')
+                    ORDER BY "기간" DESC
+                ) AS rn
+            FROM tb_naver_fin
+            WHERE "구분" = '분기'
+              AND LPAD(CAST("코드" AS TEXT), 6, '0') = ANY(:codes)
+        ) t
+        WHERE rn <= :limit_periods
+        ORDER BY code, "기간" ASC
+    """)
+
+    with engine.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(sql, {"codes": clean_codes, "limit_periods": limit_periods}).mappings().all()
+        ]
+
+    result_map: dict[str, list[dict]] = {}
+    for r in rows:
+        c = r["code"]
+        if c not in result_map:
+            result_map[c] = []
+
+        dept_raw = r.get("부채비율")
+        dept_val = None
+        if dept_raw is not None:
+            f_dept = float(dept_raw)
+            dept_val = None if (math.isnan(f_dept) or math.isinf(f_dept)) else f_dept
+
+        result_map[c].append({
+            "기간": str(r.get("기간") or ""),
+            "부채비율": dept_val,
+        })
+
+    return result_map
+
+
+
+import time
+
+def test_db_ping():
+    times = []
+
+    with engine.connect() as conn:
+        for i in range(10):
+            start = time.perf_counter()
+            conn.exec_driver_sql("SELECT 1")
+            elapsed = (time.perf_counter() - start) * 1000
+            times.append(round(elapsed, 2))
+
+    print(f"[DB PING] {times}", flush=True)
+    print(f"[DB PING] 평균: {sum(times)/len(times):.2f}ms", flush=True)
+
+    
+def test_raw_db_ping():
+    import time
+    import psycopg2
+
+    conn = psycopg2.connect(
+    DATABASE_URL.set(
+        drivername="postgresql"
+    ).render_as_string(hide_password=false))
+
+
+
+
+    try:
+        times = []
+
+        for _ in range(10):
+            start = time.perf_counter()
+
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+
+            times.append(round(
+                (time.perf_counter() - start) * 1000, 2
+            ))
+
+        print(f"[RAW PING] {times}", flush=True)
+        print(
+            f"[RAW PING] 평균: {sum(times) / len(times):.2f}ms",
+            flush=True
+        )
+
+    finally:
+        conn.close()
