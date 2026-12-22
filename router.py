@@ -653,6 +653,7 @@ def page_st_rsi(request: Request, mode: str = "buy"):
             "strategy_title": "RSI 전략",
             "st_id": "st_rsi",
             "mode": mode,
+            "kospi": gwansim.get_kospi_stocks(),
         },
     )
 

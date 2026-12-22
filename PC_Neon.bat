@@ -1,0 +1,2 @@
+..\PostgreSQL\18\bin\pg_dump.exe -h localhost -p 5432 -U postgres -d db_ls -Fc -f local_backup.dump
+..\PostgreSQL\18\bin\pg_restore -d "postgresql://neondb_owner:npg_9FPhOq8tUscR@ep-fancy-dream-bfqzzcju-pooler.c-5.us-west-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require" --clean --if-exists  --no-owner local_backup.dump
