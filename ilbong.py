@@ -8,7 +8,7 @@ import pandas as pd
 import requests
 from key import CONFIG
 import db as db_mod
-from db import create_tb_ilbong, insert_tb_ilbong, select_tb_kospi_name
+from db import insert_tb_ilbong, select_tb_kospi_name
 
 MODE = "paper"
 BASE_URL = CONFIG[MODE]["URL"]
@@ -577,8 +577,6 @@ def get_jisu(code="all", days=None, market_div="U", save_db=False):
     if save_db:
         create_jisu_fn = getattr(db_mod, "create_tb_jisu", None)
         insert_jisu_fn = getattr(db_mod, "insert_tb_jisu", None)
-        if callable(create_jisu_fn):
-            create_jisu_fn(verbose=False)
         if callable(insert_jisu_fn):
             ok = insert_jisu_fn(out, verbose=False)
             print(f"[DB] {save_code}: {ok} ({len(out)}행)")
@@ -658,9 +656,6 @@ def set_ilbong(code=None, name="", days=None, save_db=True):
 def get_ilbong(code=None, days=None, refresh=False, save_db=True):
     c = str(code or CODE).zfill(6)
     req_days = resolve_days(days)
-    if save_db:
-        create_tb_ilbong(verbose=False)
-
     select_fn = getattr(db_mod, "select_tb_ilbong", None)
     if not refresh and callable(select_fn):
         try:
@@ -689,8 +684,6 @@ def main(codes=None, save_db=True, save_csv=True, days=None):
     t0 = time.time()
     req_days = resolve_days(days)
     get_token()
-    if save_db:
-        create_tb_ilbong(verbose=False)
     if codes is None:
         codes = get_target_codes(STOCK_LIMIT)
     total = len(codes)

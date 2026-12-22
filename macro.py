@@ -580,10 +580,7 @@ def collect_macro(days: int = 500, save_db: bool = True) -> pd.DataFrame:
     )
 
     if save_db and not out.empty:
-        create_fn = getattr(db_mod, "create_tb_macro", None)
         insert_fn = getattr(db_mod, "insert_tb_macro", None)
-        if callable(create_fn):
-            create_fn(verbose=False)
         if callable(insert_fn):
             t0 = time.perf_counter()
             ok = insert_fn(out, verbose=False)
