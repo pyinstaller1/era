@@ -10,16 +10,16 @@ DB_HOST = "127.0.0.1"
 DB_PORT = 5432
 DB_NAME = "postgres"
 
+
+
+
 DATABASE_URL = os.environ.get("DATABASE_URL")
+
 if DATABASE_URL:
     if DATABASE_URL.startswith("postgres://"):
-        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=False)
-
-
-
-
-    elif DATABASE_URL.startswith("postgresql://"):
-        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=False)
+        DATABASE_URL = DATABASE_URL.replace(
+            "postgres://", "postgresql://", 1
+        )
 else:
     DATABASE_URL = URL.create(
         drivername="postgresql+psycopg2",
@@ -29,6 +29,20 @@ else:
         port=DB_PORT,
         database=DB_NAME,
     )
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 engine = create_engine(
     DATABASE_URL,
