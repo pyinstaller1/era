@@ -63,19 +63,19 @@ div[id^="chart-"] span[style*="z-index: 5"] {
             </span>
         </h2>
 
-        <table style="width:100%;font-size:12px;border-collapse:collapse;color:#0f172a;font-weight:500;margin-bottom:8px;table-layout:fixed;border:1px solid #dbe4ee;">
+        <table id="finance-summary" style="width:100%;font-size:12px;border-collapse:collapse;color:#0f172a;font-weight:500;margin-bottom:8px;table-layout:fixed;border:1px solid #dbe4ee;">
             <tr>
                 <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">업종</td>
                 <td id="fin-sector" style="border:1px solid #dbe4ee;padding:4px 6px; width:140px;">-</td>
 
-                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">시총</td>
+                <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;font-size:12px;">시총</td>
                 <td id="fin-cap" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right; font-size:12px; width:88px;">-</td>
 
                 <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">RSI</td>
                 <td id="fin-rsi" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right;">-</td>
 
                 <td style="padding:4px 6px;font-weight:600;border:1px solid #dbe4ee;background:#f8fafc; width:35px;">배당</td>
-                <td id="fin-div" style="border:1px solid #dbe4ee;padding:4px 0px;text-align:right; font-size:10px; width:35px;">-</td>
+                <td id="fin-div" style="border:1px solid #dbe4ee;padding:4px 0px;text-align:right; font-size:12px; width:35px;">-</td>
             </tr>
 
             <tr>
@@ -92,6 +92,7 @@ div[id^="chart-"] span[style*="z-index: 5"] {
                 <td id="fin-pbr" style="border:1px solid #dbe4ee;padding:4px 6px;text-align:right;">-</td>
             </tr>
         </table>
+        <style>#finance-summary td { font-size:12px !important; }</style>
     </div>
 
     <div style="display:flex;flex-direction:column;gap:25px;">
@@ -107,6 +108,15 @@ div[id^="chart-"] span[style*="z-index: 5"] {
                     <tbody id="quarter_sales_body"></tbody>
                 </table>
                 <div style="height:180px;"><canvas id="quarter_sales_chart"></canvas></div>
+            </div>
+
+            <div style="width:460px; margin-bottom:20px;">
+                <div style="font-weight:bold; margin-bottom:5px;">📊 매출/영업이익 (연도)</div>
+                <table id="annual_sales_table" border="1" style="width:460px; border-collapse:collapse; font-size:11px; border:1px solid lightgray;">
+                    <thead><tr id="annual_sales_head" style="background:#f4f4f4;"></tr></thead>
+                    <tbody id="annual_sales_body"></tbody>
+                </table>
+                <div style="height:180px;"><canvas id="annual_sales_chart"></canvas></div>
             </div>
 
             <div id="asset-wrapper" style="width: 460px;">
@@ -167,6 +177,7 @@ function selectStockCard(cardElement, stockCode, stockName) {
             const rawIlbong = ilbongRes.list_ilbong || [];
             const finList = finRes.data || [];
             const qData = finList.filter(i => i['구분'] === '분기');
+            const aData = finList.filter(i => i['구분'] === '연도');
 
             const lastIlbong = rawIlbong.length ? rawIlbong[rawIlbong.length - 1] : {};
             const latestActual = [...qData].reverse().find(i => !String(i['기간'] || '').includes('(E)')) || qData[0] || {};
@@ -189,6 +200,9 @@ function selectStockCard(cardElement, stockCode, stockName) {
 
             showSales('quarter', qData);
             showSalesChart('quarter_sales_chart', qData);
+
+            showSales('annual', aData);
+            showSalesChart('annual_sales_chart', aData);
 
             showAsset('quarter', qData);
             showAssetChart('quarter_asset_chart', qData);
@@ -251,8 +265,8 @@ function renderTradingViewCandle(data) {
         },
         crosshair: {
             mode: LightweightCharts.CrosshairMode.Normal,
-            vertLine: { visible: true, style: 2 },
-            horzLine: { visible: false }
+            vertLine: { visible: true, labelVisible: false, width: 1, color: 'rgba(71,85,105,0.75)', style: LightweightCharts.LineStyle.Dotted },
+            horzLine: { visible: false, labelVisible: false }
         },
         rightPriceScale: {
             borderColor: '#e2e8f0',
@@ -376,6 +390,27 @@ function renderTradingViewCandle(data) {
     );
     candlestickSeries.setData(data);
 
+    // 호버 정보는 차트 왼쪽 위에 표시하고 축의 동적 숫자 라벨은 숨김
+    const candleHud = document.createElement('div');
+    candleHud.style.cssText = 'position:absolute;left:8px;top:4px;z-index:12;display:none;background:rgba(255,255,255,.92);padding:3px 6px;border-radius:3px;font-size:11px;line-height:1.45;color:#334155;pointer-events:none;';
+    container.style.position = 'relative';
+    container.appendChild(candleHud);
+    const candleByTime = new Map(data.map(d => [String(d.time), d]));
+    chart.subscribeCrosshairMove(param => {
+        if (!param || !param.time || !param.point || param.point.x < 0 || param.point.y < 0 || param.point.x > container.clientWidth || param.point.y > container.clientHeight) {
+            candleHud.style.display = 'none';
+            return;
+        }
+        const key = typeof param.time === 'string' ? param.time : `${param.time.year}-${String(param.time.month).padStart(2,'0')}-${String(param.time.day).padStart(2,'0')}`;
+        const bar = param.seriesData?.get(candlestickSeries) || candleByTime.get(key);
+        if (!bar) { candleHud.style.display = 'none'; return; }
+        const n = v => v == null ? '-' : Math.round(Number(v)).toLocaleString('ko-KR');
+        const candleColor = Number(bar.close) > Number(bar.open) ? '#ef4444' : Number(bar.close) < Number(bar.open) ? '#2563eb' : '#334155';
+        const colored = v => `<span style="color:${candleColor};">${n(v)}</span>`;
+        candleHud.innerHTML = `<div><b>${key.slice(5)}</b></div><div>시 ${colored(bar.open)}　고 ${colored(bar.high)}</div><div>저 ${colored(bar.low)}　종 ${colored(bar.close)}</div>`;
+        candleHud.style.display = 'block';
+    });
+
     const macdContainer = document.getElementById('chart-macd');
     macdContainer.innerHTML = '';
     const macdChart = LightweightCharts.createChart(
@@ -387,8 +422,8 @@ function renderTradingViewCandle(data) {
             handleScale: false,
             crosshair: {
                 mode: LightweightCharts.CrosshairMode.Normal,
-                vertLine: { visible: true, style: 2 },
-                horzLine: { visible: false }
+                vertLine: { visible: true, labelVisible: false, width: 1, color: 'rgba(71,85,105,0.75)', style: LightweightCharts.LineStyle.Dotted },
+                horzLine: { visible: false, labelVisible: false }
             },
             localization: { priceFormatter: (price) => Math.round(price).toLocaleString('ko-KR') },
             layout: {
@@ -440,11 +475,8 @@ function renderTradingViewCandle(data) {
         data.filter(d => d.macd != null).map(d => ({ time: d.time, value: Number(d.macd) }))
     );
 
-    const macdLabel = document.createElement('div');
-    macdLabel.innerHTML = 'MACD';
-    macdLabel.style.cssText = 'position:absolute;left:8px;top:4px;font-size:21px;font-weight:bold;color:#1976D2;pointer-events:none;z-index:10;';
-    macdContainer.style.position = 'relative';
-    macdContainer.appendChild(macdLabel);
+    // MACD 차트에는 범례나 호버 텍스트를 표시하지 않음.
+
 
     const supplyContainer = document.getElementById('chart-supply');
     supplyContainer.innerHTML = '';
@@ -457,8 +489,8 @@ function renderTradingViewCandle(data) {
             handleScale: false,
             crosshair: {
                 mode: LightweightCharts.CrosshairMode.Normal,
-                vertLine: { visible: true, style: 2 },
-                horzLine: { visible: false }
+                vertLine: { visible: true, labelVisible: false, width: 1, color: 'rgba(71,85,105,0.75)', style: LightweightCharts.LineStyle.Dotted },
+                horzLine: { visible: false, labelVisible: false }
             },
             localization: {
                 priceFormatter: (price) => {
@@ -487,28 +519,52 @@ function renderTradingViewCandle(data) {
 
     const flowLegend = document.createElement('div');
     flowLegend.innerHTML = `
-<span style="color:rgb(214,0,0);font-weight:bold;font-size:15px;">개인</span>
-<span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold;font-size:15px;">외국인</span>
+<span style="color:rgb(235,90,90);font-weight:bold;font-size:15px;">외국인</span>
 <span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold;font-size:15px;">기관</span>
+<span style="margin-left:6px;color:rgb(90,160,245);font-weight:bold;font-size:15px;">개인</span>
 `;
-    flowLegend.style.cssText = 'position:absolute;left:8px;top:4px;font-size:8px;z-index:10;pointer-events:none;';
+    flowLegend.style.cssText = 'position:absolute;left:8px;top:3px;font-size:13px;line-height:1.4;z-index:10;pointer-events:none;';
     supplyContainer.style.position = 'relative';
     supplyContainer.appendChild(flowLegend);
 
     const personalSeries = supplyChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
     personalSeries.setData(
-        data.filter(d => d.개인 != null).map(d => ({ time: d.time, value: Number(d.개인), color: 'rgb(235,90,90)' }))
+        data.filter(d => d.개인 != null).map(d => ({ time: d.time, value: Number(d.개인), color: 'rgb(90,160,245)' }))
     );
 
     const foreignerSeries = supplyChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
     foreignerSeries.setData(
-        data.filter(d => d.외국인 != null).map(d => ({ time: d.time, value: Number(d.외국인), color: 'rgb(90,160,245)' }))
+        data.filter(d => d.외국인 != null).map(d => ({ time: d.time, value: Number(d.외국인), color: 'rgb(235,90,90)' }))
     );
 
     const instituteSeries = supplyChart.addSeries(LightweightCharts.HistogramSeries, { priceLineVisible: false, lastValueVisible: false });
     instituteSeries.setData(
         data.filter(d => d.기관 != null).map(d => ({ time: d.time, value: Number(d.기관), color: 'rgb(245,205,90)' }))
     );
+
+    const supplyHud = document.createElement('div');
+    supplyHud.style.cssText = 'position:absolute;left:8px;top:20px;z-index:12;display:none;background:rgba(255,255,255,.92);padding:2px 5px;border-radius:3px;font-size:11px;line-height:1.4;white-space:nowrap;color:#334155;pointer-events:none;';
+    supplyContainer.appendChild(supplyHud);
+    const supplyByTime = new Map(data.map(d => [String(d.time), d]));
+    supplyChart.subscribeCrosshairMove(param => {
+        if (!param || !param.time || !param.point || param.point.x < 0 || param.point.y < 0 || param.point.x > supplyContainer.clientWidth || param.point.y > supplyContainer.clientHeight) {
+            supplyHud.style.display = 'none';
+            flowLegend.style.display = 'block';
+            return;
+        }
+        const key = typeof param.time === 'string' ? param.time : `${param.time.year}-${String(param.time.month).padStart(2,'0')}-${String(param.time.day).padStart(2,'0')}`;
+        const d = supplyByTime.get(key);
+        if (!d) return;
+        const fmt = v => {
+            if (v == null) return '<span style="color:#64748b;">-</span>';
+            const n = Math.round(Number(v));
+            const color = n > 0 ? '#ef4444' : n < 0 ? '#2563eb' : '#334155';
+            return `<span style="color:${color};">${n.toLocaleString('ko-KR')}</span>`;
+        };
+        supplyHud.innerHTML = `${fmt(d.외국인)}　${fmt(d.기관)}　${fmt(d.개인)}　<b>${key.slice(5)}</b>`;
+        supplyHud.style.display = 'block';
+        flowLegend.style.display = 'block';
+    });
 
     chart.timeScale().subscribeVisibleLogicalRangeChange(range => {
         if (range) {
@@ -559,6 +615,7 @@ function showSales(type, data) {
     const fmt = p => {
         const s = String(p || '').trim().replace(' (IFRS별도)', '');
         const x = s.split('/');
+        if (x.length === 1) return x[0];
         return (x[0] ? x[0].slice(2) : '') + '/' + (x[1] || '');
     };
 
@@ -636,7 +693,7 @@ function showSalesChart(canvasId, data) {
                 let year = parts[0] || '';
                 let month = parts[1] || '';
                 if (year.length === 4) year = year.slice(2);
-                return year + '/' + month;
+                return month ? year + '/' + month : year;
             }),
             datasets: [
                 { label: '매출', data: data.map(d => d.매출), backgroundColor: '#475569' },
