@@ -13,13 +13,13 @@ DB_NAME = "postgres"
 DATABASE_URL = os.environ.get("DATABASE_URL")
 if DATABASE_URL:
     if DATABASE_URL.startswith("postgres://"):
-        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=false)
+        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
 
 
     elif DATABASE_URL.startswith("postgresql://"):
-        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=false)
+        DATABASE_URL = DATABASE_URL.set(drivername="postgresql").render_as_string(hide_password=False)
 else:
     DATABASE_URL = URL.create(
         drivername="postgresql+psycopg2",
@@ -3805,7 +3805,7 @@ def test_raw_db_ping():
     conn = psycopg2.connect(
     DATABASE_URL.set(
         drivername="postgresql"
-    ).render_as_string(hide_password=false))
+    ).render_as_string(hide_password=False))
 
 
 
