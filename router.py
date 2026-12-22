@@ -23,6 +23,12 @@ router = APIRouter()
 templates = Jinja2Templates(directory="templates")
 
 
+@router.api_route("/wake", methods=["GET", "HEAD"])
+def wake_page():
+    return HTMLResponse(
+        content="<!doctype html><html><body>OK</body></html>"
+    )
+
 async def _read_payload(request: Request) -> dict:
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
