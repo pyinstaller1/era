@@ -370,10 +370,7 @@ def insert_tb_ilbong(ilbong_list, verbose: bool = False) -> bool:
 # 일봉 데이터 조회
 # ============================================================
 def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
-    """종목별 일봉 데이터 조회 및 단계별 소요시간 측정."""
-    import time
-
-    total_start = time.perf_counter()
+    """종목별 일봉 데이터 조회."""
 
     c = str(code).zfill(6)
     params = {"code": c}
@@ -411,20 +408,9 @@ def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
         """
 
     try:
-        connect_start = time.perf_counter()
-
         with engine.connect() as conn:
-            connect_time = time.perf_counter() - connect_start
-
-            execute_start = time.perf_counter()
             result = conn.execute(text(sql), params)
-            execute_time = time.perf_counter() - execute_start
-
-            fetch_start = time.perf_counter()
             rows = result.mappings().all()
-            fetch_time = time.perf_counter() - fetch_start
-
-            clean_start = time.perf_counter()
             cleaned_rows = []
 
             for row in rows:
@@ -435,21 +421,6 @@ def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
                     else:
                         item[k] = v
                 cleaned_rows.append(item)
-
-            clean_time = time.perf_counter() - clean_start
-
-        total_time = time.perf_counter() - total_start
-
-        print(
-            f"[DB ILBONG] {c} | "
-            f"연결: {connect_time:.3f}s | "
-            f"실행: {execute_time:.3f}s | "
-            f"수신: {fetch_time:.3f}s | "
-            f"정리: {clean_time:.3f}s | "
-            f"행: {len(cleaned_rows)} | "
-            f"전체: {total_time:.3f}s",
-            flush=True
-        )
 
         return cleaned_rows
 
@@ -1095,10 +1066,7 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
         return False
 
 def select_naver_fin(code):
-    """종목별 재무제표 조회 및 단계별 소요시간 측정."""
-    import time
-
-    total_start = time.perf_counter()
+    """종목별 재무제표 조회."""
     c = str(code).zfill(6)
 
     sql = text("""
@@ -1124,36 +1092,12 @@ def select_naver_fin(code):
         ORDER BY a."구분" DESC, a."기간" ASC
     """)
 
-    connect_start = time.perf_counter()
-
     try:
         with engine.connect() as conn:
-            connect_time = time.perf_counter() - connect_start
-
-            execute_start = time.perf_counter()
             result = conn.execute(sql, {"code": c})
-            execute_time = time.perf_counter() - execute_start
-
-            fetch_start = time.perf_counter()
             rows = result.fetchall()
-            fetch_time = time.perf_counter() - fetch_start
-
-            convert_start = time.perf_counter()
             df = pd.DataFrame(rows, columns=result.keys())
             df = df.where(pd.notnull(df), None)
-            convert_time = time.perf_counter() - convert_start
-
-        total_time = time.perf_counter() - total_start
-
-        print(
-            f"[DB FIN] {c} | "
-            f"연결: {connect_time:.3f}s | "
-            f"실행: {execute_time:.3f}s | "
-            f"수신: {fetch_time:.3f}s | "
-            f"변환: {convert_time:.3f}s | "
-            f"전체: {total_time:.3f}s",
-            flush=True
-        )
 
         return df
 
