@@ -2,9 +2,9 @@ import time
 import requests
 
 try:
-    from api.db import insert_tb_theme
+    from api.db import create_tb_theme, insert_tb_theme
 except Exception:
-    from db import insert_tb_theme
+    from db import create_tb_theme, insert_tb_theme
 
 
 HEADERS = {
@@ -125,6 +125,8 @@ def _fetch_theme_stocks(theme_code: str, theme_name: str) -> list[dict]:
 
 
 def get_theme():
+    create_tb_theme(verbose=True)
+
     print("테마 목록을 수집하는 중입니다...")
     themes = _fetch_all_themes()
     total = len(themes)

@@ -73,6 +73,7 @@ def get_kospi_stocks() -> list[dict]:
 
 def get_gwansim_groups() -> list[dict]:
     """관심그룹 목록 조회"""
+    db.create_tb_gwansim()
     rows = db.select_tb_gwansim_group()
     return [
         {

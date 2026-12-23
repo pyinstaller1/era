@@ -5,6 +5,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
 import math
 import json
+import time
 import db
 import gwansim
 import hoga
@@ -20,17 +21,6 @@ import macro as macro_module
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
-
-
-
-
-
-@router.api_route("/wake", methods=["GET", "HEAD"])
-def wake_page():
-    return HTMLResponse(
-        content="<!doctype html><html><body>OK</body></html>"
-    )
-
 
 
 async def _read_payload(request: Request) -> dict:
@@ -161,9 +151,23 @@ async def api_update_stock_order(request: Request):
 # ============================================================
 @router.get("/ilbong")
 def api_get_ilbong(code: str, days: int = 150, refresh: bool = False):
+    total_start = time.perf_counter()
     c = str(code).zfill(6)
+
+    query_start = time.perf_counter()
     df = ilbong.get_ilbong(code=c, days=days, refresh=refresh, save_db=False)
+    query_time = time.perf_counter() - query_start
+
+    convert_start = time.perf_counter()
     records = _clean_records(df.to_dict("records")) if not df.empty else []
+    convert_time = time.perf_counter() - convert_start
+
+    total_time = time.perf_counter() - total_start
+    print(
+        f"[ILBONG] {c} | 데이터조회: {query_time:.3f}s | "
+        f"변환: {convert_time:.3f}s | 전체: {total_time:.3f}s",
+        flush=True,
+    )
     return {"code": c, "list_ilbong": records}
 
 
@@ -178,16 +182,29 @@ async def api_refresh_ilbong(request: Request):
 
 @router.get("/fin")
 def api_get_fin(code: str):
+    total_start = time.perf_counter()
     c = str(code).zfill(6)
 
     select_fn = getattr(db, "select_naver_fin", None)
     if not callable(select_fn):
         raise HTTPException(status_code=501, detail="select_naver_fin 함수가 준비되지 않았습니다.")
 
+    query_start = time.perf_counter()
     df = select_fn(c)
+    query_time = time.perf_counter() - query_start
+
+    convert_start = time.perf_counter()
     records = (
         _clean_records(df.to_dict("records"))
         if df is not None and not df.empty else []
+    )
+    convert_time = time.perf_counter() - convert_start
+
+    total_time = time.perf_counter() - total_start
+    print(
+        f"[FIN] {c} | 데이터조회: {query_time:.3f}s | "
+        f"변환: {convert_time:.3f}s | 전체: {total_time:.3f}s",
+        flush=True,
     )
     return {"code": c, "data": records}
 
@@ -643,7 +660,6 @@ def api_st_hoga_data(mode: str = "buy"):
 
 
 
-
 @router.get("/st_rsi", response_class=HTMLResponse)
 def page_st_rsi(request: Request, mode: str = "buy"):
     return templates.TemplateResponse(
@@ -653,7 +669,7 @@ def page_st_rsi(request: Request, mode: str = "buy"):
             "strategy_title": "RSI 전략",
             "st_id": "st_rsi",
             "mode": mode,
-            "kospi": gwansim.get_kospi_stocks(),
+            "kospi": gwansim.get_kospi_stocks(),  # 추가
         },
     )
 

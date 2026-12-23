@@ -1,4 +1,4 @@
-import os
+﻿import os
 import math
 import pandas as pd
 from sqlalchemy import create_engine, text
@@ -8,22 +8,14 @@ DB_USER = "postgres"
 DB_PASSWORD = "1"
 DB_HOST = "127.0.0.1"
 DB_PORT = 5432
-DB_NAME = "postgres"
-
-
-
+DB_NAME = "db_ls"
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
-
 if DATABASE_URL:
     if DATABASE_URL.startswith("postgres://"):
-        DATABASE_URL = DATABASE_URL.replace(
-            "postgres://", "postgresql+psycopg2://", 1
-        )
+        DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
     elif DATABASE_URL.startswith("postgresql://"):
-        DATABASE_URL = DATABASE_URL.replace(
-            "postgresql://", "postgresql+psycopg2://", 1
-        )
+        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 else:
     DATABASE_URL = URL.create(
         drivername="postgresql+psycopg2",
@@ -33,20 +25,6 @@ else:
         port=DB_PORT,
         database=DB_NAME,
     )
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 engine = create_engine(
     DATABASE_URL,
@@ -82,11 +60,6 @@ def create_tb_kospi(df: pd.DataFrame, option: str = "replace") -> bool:
     if option not in ("replace", "append"):
         raise ValueError("option은 'replace' 또는 'append'만 사용할 수 있습니다.")
 
-    # replace는 기존 테이블을 삭제 후 재생성하므로 비활성화
-    if option == "replace":
-        print("tb_kospi replace 저장은 비활성화되어 있습니다. append를 사용하세요.")
-        return False
-
     try:
         df.to_sql(
             name="tb_kospi",
@@ -97,8 +70,8 @@ def create_tb_kospi(df: pd.DataFrame, option: str = "replace") -> bool:
             chunksize=1000
         )
 
-        # CREATE INDEX IF NOT EXISTS idx_kospi_code ON tb_kospi ("코드")
-        # 인덱스 자동 생성 비활성화
+        with engine.begin() as conn:
+            conn.execute(text('CREATE INDEX IF NOT EXISTS idx_kospi_code ON tb_kospi ("코드")'))
 
         print(f"PostgreSQL: tb_kospi 저장 완료 ({len(df):,}건)")
         return True
@@ -198,74 +171,70 @@ ILBONG_COLUMNS = [
 # ============================================================
 
 def create_tb_ilbong(verbose: bool = False) -> bool:
-    '''
-        """전체 기술지표와 투자자 수급을 포함한 일봉 테이블을 생성합니다."""
+    """전체 기술지표와 투자자 수급을 포함한 일봉 테이블을 생성합니다."""
 
-        sql = """
-            CREATE TABLE IF NOT EXISTS tb_ilbong (
-                code VARCHAR(6) NOT NULL,
-                date DATE NOT NULL,
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_ilbong (
+            code VARCHAR(6) NOT NULL,
+            date DATE NOT NULL,
 
-                open BIGINT,
-                high BIGINT,
-                low BIGINT,
-                close BIGINT,
-                volume BIGINT,
+            open BIGINT,
+            high BIGINT,
+            low BIGINT,
+            close BIGINT,
+            volume BIGINT,
 
-                ma5 DOUBLE PRECISION,
-                ma20 DOUBLE PRECISION,
-                ma60 DOUBLE PRECISION,
-                ma120 DOUBLE PRECISION,
-                ema26 DOUBLE PRECISION,
+            ma5 DOUBLE PRECISION,
+            ma20 DOUBLE PRECISION,
+            ma60 DOUBLE PRECISION,
+            ma120 DOUBLE PRECISION,
+            ema26 DOUBLE PRECISION,
 
-                rsi14 DOUBLE PRECISION,
-                macd DOUBLE PRECISION,
-                macd9 DOUBLE PRECISION,
+            rsi14 DOUBLE PRECISION,
+            macd DOUBLE PRECISION,
+            macd9 DOUBLE PRECISION,
 
-                bol_u DOUBLE PRECISION,
-                bol_l DOUBLE PRECISION,
-                bol_size VARCHAR(30),
-                bol_dolpa VARCHAR(30),
+            bol_u DOUBLE PRECISION,
+            bol_l DOUBLE PRECISION,
+            bol_size VARCHAR(30),
+            bol_dolpa VARCHAR(30),
 
-                ilmok_a DOUBLE PRECISION,
-                ilmok_b DOUBLE PRECISION,
-                ilmok_dolpa VARCHAR(30),
-                ilmok_yang VARCHAR(30),
+            ilmok_a DOUBLE PRECISION,
+            ilmok_b DOUBLE PRECISION,
+            ilmok_dolpa VARCHAR(30),
+            ilmok_yang VARCHAR(30),
 
-                "개인" DOUBLE PRECISION,
-                "외국인" DOUBLE PRECISION,
-                "기관" DOUBLE PRECISION,
-                "연기금" DOUBLE PRECISION,
-                "사모펀드" DOUBLE PRECISION,
-                "프로그램" DOUBLE PRECISION,
+            "개인" DOUBLE PRECISION,
+            "외국인" DOUBLE PRECISION,
+            "기관" DOUBLE PRECISION,
+            "연기금" DOUBLE PRECISION,
+            "사모펀드" DOUBLE PRECISION,
+            "프로그램" DOUBLE PRECISION,
 
-                "공매도수량" DOUBLE PRECISION,
-                "공매도대금" DOUBLE PRECISION,
+            "공매도수량" DOUBLE PRECISION,
+            "공매도대금" DOUBLE PRECISION,
 
-                PRIMARY KEY (code, date)
-            )
-        """
+            PRIMARY KEY (code, date)
+        )
+    """
 
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(sql))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_ilbong_code ON tb_ilbong (code)"
-                ))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_ilbong_date ON tb_ilbong (date)"
-                ))
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_ilbong_code ON tb_ilbong (code)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_ilbong_date ON tb_ilbong (date)"
+            ))
 
-            if verbose:
-                print("PostgreSQL: tb_ilbong 테이블 준비 완료")
-            return True
+        if verbose:
+            print("PostgreSQL: tb_ilbong 테이블 준비 완료")
+        return True
 
-        except Exception as e:
-            print(f"PostgreSQL tb_ilbong 생성 오류: {e}")
-            return False
-    '''
-    # 기존 CREATE TABLE / CREATE INDEX SQL 보존. 자동 생성은 비활성화.
-    return True
+    except Exception as e:
+        print(f"PostgreSQL tb_ilbong 생성 오류: {e}")
+        return False
 
 
 # ============================================================
@@ -370,7 +339,10 @@ def insert_tb_ilbong(ilbong_list, verbose: bool = False) -> bool:
 # 일봉 데이터 조회
 # ============================================================
 def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
-    """종목별 일봉 데이터 조회."""
+    """종목별 일봉 데이터 조회 및 단계별 소요시간 측정."""
+    import time
+
+    total_start = time.perf_counter()
 
     c = str(code).zfill(6)
     params = {"code": c}
@@ -408,9 +380,20 @@ def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
         """
 
     try:
+        connect_start = time.perf_counter()
+
         with engine.connect() as conn:
+            connect_time = time.perf_counter() - connect_start
+
+            execute_start = time.perf_counter()
             result = conn.execute(text(sql), params)
+            execute_time = time.perf_counter() - execute_start
+
+            fetch_start = time.perf_counter()
             rows = result.mappings().all()
+            fetch_time = time.perf_counter() - fetch_start
+
+            clean_start = time.perf_counter()
             cleaned_rows = []
 
             for row in rows:
@@ -421,6 +404,21 @@ def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
                     else:
                         item[k] = v
                 cleaned_rows.append(item)
+
+            clean_time = time.perf_counter() - clean_start
+
+        total_time = time.perf_counter() - total_start
+
+        print(
+            f"[DB ILBONG] {c} | "
+            f"연결: {connect_time:.3f}s | "
+            f"실행: {execute_time:.3f}s | "
+            f"수신: {fetch_time:.3f}s | "
+            f"정리: {clean_time:.3f}s | "
+            f"행: {len(cleaned_rows)} | "
+            f"전체: {total_time:.3f}s",
+            flush=True
+        )
 
         return cleaned_rows
 
@@ -495,63 +493,59 @@ def _quote_jisu_col(col: str) -> str:
 
 
 def create_tb_jisu(verbose: bool = False) -> bool:
-    '''
-        sql = """
-            CREATE TABLE IF NOT EXISTS tb_jisu (
-                code VARCHAR(20) NOT NULL,
-                date DATE NOT NULL,
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_jisu (
+            code VARCHAR(20) NOT NULL,
+            date DATE NOT NULL,
 
-                open DOUBLE PRECISION,
-                high DOUBLE PRECISION,
-                low DOUBLE PRECISION,
-                close DOUBLE PRECISION,
-                volume DOUBLE PRECISION,
+            open DOUBLE PRECISION,
+            high DOUBLE PRECISION,
+            low DOUBLE PRECISION,
+            close DOUBLE PRECISION,
+            volume DOUBLE PRECISION,
 
-                ma5 DOUBLE PRECISION,
-                ma20 DOUBLE PRECISION,
-                ma60 DOUBLE PRECISION,
-                ma120 DOUBLE PRECISION,
-                ema26 DOUBLE PRECISION,
+            ma5 DOUBLE PRECISION,
+            ma20 DOUBLE PRECISION,
+            ma60 DOUBLE PRECISION,
+            ma120 DOUBLE PRECISION,
+            ema26 DOUBLE PRECISION,
 
-                rsi14 DOUBLE PRECISION,
-                macd DOUBLE PRECISION,
-                macd9 DOUBLE PRECISION,
+            rsi14 DOUBLE PRECISION,
+            macd DOUBLE PRECISION,
+            macd9 DOUBLE PRECISION,
 
-                bol_u DOUBLE PRECISION,
-                bol_l DOUBLE PRECISION,
-                bol_size VARCHAR(30),
-                bol_dolpa VARCHAR(30),
+            bol_u DOUBLE PRECISION,
+            bol_l DOUBLE PRECISION,
+            bol_size VARCHAR(30),
+            bol_dolpa VARCHAR(30),
 
-                ilmok_a DOUBLE PRECISION,
-                ilmok_b DOUBLE PRECISION,
-                ilmok_dolpa VARCHAR(30),
-                ilmok_yang VARCHAR(30),
+            ilmok_a DOUBLE PRECISION,
+            ilmok_b DOUBLE PRECISION,
+            ilmok_dolpa VARCHAR(30),
+            ilmok_yang VARCHAR(30),
 
-                "개인" DOUBLE PRECISION,
-                "외국인" DOUBLE PRECISION,
-                "기관" DOUBLE PRECISION,
-                "연기금" DOUBLE PRECISION,
-                "사모펀드" DOUBLE PRECISION,
-                "프로그램" DOUBLE PRECISION,
-                "공매도수량" DOUBLE PRECISION,
-                "공매도대금" DOUBLE PRECISION,
+            "개인" DOUBLE PRECISION,
+            "외국인" DOUBLE PRECISION,
+            "기관" DOUBLE PRECISION,
+            "연기금" DOUBLE PRECISION,
+            "사모펀드" DOUBLE PRECISION,
+            "프로그램" DOUBLE PRECISION,
+            "공매도수량" DOUBLE PRECISION,
+            "공매도대금" DOUBLE PRECISION,
 
-                PRIMARY KEY (code, date)
-            )
-        """
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(sql))
-                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_jisu_code_date ON tb_jisu (code, date)"))
-            if verbose:
-                print("PostgreSQL: tb_jisu 테이블 준비 완료")
-            return True
-        except Exception as e:
-            print(f"PostgreSQL tb_jisu 생성 오류: {e}")
-            return False
-    '''
-    # 기존 CREATE TABLE / CREATE INDEX SQL 보존. 자동 생성은 비활성화.
-    return True
+            PRIMARY KEY (code, date)
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_jisu_code_date ON tb_jisu (code, date)"))
+        if verbose:
+            print("PostgreSQL: tb_jisu 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_jisu 생성 오류: {e}")
+        return False
 
 
 def insert_tb_jisu(jisu_data, verbose: bool = False) -> bool:
@@ -685,34 +679,30 @@ MACRO_COLUMNS = ["code", "date", "close"]
 
 
 def create_tb_macro(verbose: bool = False) -> bool:
-    '''
-        """글로벌 매크로 시계열 테이블(tb_macro)을 생성합니다."""
-        sql = """
-            CREATE TABLE IF NOT EXISTS tb_macro (
-                code VARCHAR(32) NOT NULL,
-                date DATE NOT NULL,
-                close DOUBLE PRECISION NOT NULL,
-                PRIMARY KEY (code, date)
-            )
-        """
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(sql))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_macro_code ON tb_macro (code)"
-                ))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_macro_date ON tb_macro (date)"
-                ))
-            if verbose:
-                print("PostgreSQL: tb_macro 테이블 준비 완료")
-            return True
-        except Exception as e:
-            print(f"PostgreSQL tb_macro 생성 오류: {e}")
-            return False
-    '''
-    # 기존 CREATE TABLE / CREATE INDEX SQL 보존. 자동 생성은 비활성화.
-    return True
+    """글로벌 매크로 시계열 테이블(tb_macro)을 생성합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_macro (
+            code VARCHAR(32) NOT NULL,
+            date DATE NOT NULL,
+            close DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY (code, date)
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_macro_code ON tb_macro (code)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_macro_date ON tb_macro (date)"
+            ))
+        if verbose:
+            print("PostgreSQL: tb_macro 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_macro 생성 오류: {e}")
+        return False
 
 
 def insert_tb_macro(macro_data, verbose: bool = False) -> bool:
@@ -883,67 +873,63 @@ def select_tb_macro_last_date(code: str):
 # 네이버 재무
 
 def create_tb_naver_fin(verbose: bool = False) -> bool:
-    '''
-        """네이버/와이즈리포트 재무제표 테이블(tb_naver_fin)을 생성합니다."""
-        sql = """
-            CREATE TABLE IF NOT EXISTS tb_naver_fin (
-                "코드" VARCHAR(6) NOT NULL,
-                "구분" VARCHAR(10) NOT NULL,
-                "기간" VARCHAR(20) NOT NULL,
+    """네이버/와이즈리포트 재무제표 테이블(tb_naver_fin)을 생성합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_naver_fin (
+            "코드" VARCHAR(6) NOT NULL,
+            "구분" VARCHAR(10) NOT NULL,
+            "기간" VARCHAR(20) NOT NULL,
 
-                "매출" DOUBLE PRECISION,
-                "영업이익" DOUBLE PRECISION,
-                "당기순이익" DOUBLE PRECISION,
-                "자산" DOUBLE PRECISION,
-                "자본" DOUBLE PRECISION,
-                "부채" DOUBLE PRECISION,
+            "매출" DOUBLE PRECISION,
+            "영업이익" DOUBLE PRECISION,
+            "당기순이익" DOUBLE PRECISION,
+            "자산" DOUBLE PRECISION,
+            "자본" DOUBLE PRECISION,
+            "부채" DOUBLE PRECISION,
 
-                "영업이익률" DOUBLE PRECISION,
-                "부채비율" DOUBLE PRECISION,
-                "영업현금흐름" DOUBLE PRECISION,
-                "투자현금흐름" DOUBLE PRECISION,
-                "재무현금흐름" DOUBLE PRECISION,
-                "FCF" DOUBLE PRECISION,
-                "CAPEX" DOUBLE PRECISION,
-                "ROE" DOUBLE PRECISION,
+            "영업이익률" DOUBLE PRECISION,
+            "부채비율" DOUBLE PRECISION,
+            "영업현금흐름" DOUBLE PRECISION,
+            "투자현금흐름" DOUBLE PRECISION,
+            "재무현금흐름" DOUBLE PRECISION,
+            "FCF" DOUBLE PRECISION,
+            "CAPEX" DOUBLE PRECISION,
+            "ROE" DOUBLE PRECISION,
 
-                "EPS" DOUBLE PRECISION,
-                "PER" DOUBLE PRECISION,
-                "BPS" DOUBLE PRECISION,
-                "PBR" DOUBLE PRECISION,
-                "배당" DOUBLE PRECISION,
-                "업종" VARCHAR(100),
+            "EPS" DOUBLE PRECISION,
+            "PER" DOUBLE PRECISION,
+            "BPS" DOUBLE PRECISION,
+            "PBR" DOUBLE PRECISION,
+            "배당" DOUBLE PRECISION,
+            "업종" VARCHAR(100),
 
-                "매출QOQ" DOUBLE PRECISION,
-                "영업이익QOQ" DOUBLE PRECISION,
-                "자본QOQ" DOUBLE PRECISION,
-                "EPSQOQ" DOUBLE PRECISION,
+            "매출QOQ" DOUBLE PRECISION,
+            "영업이익QOQ" DOUBLE PRECISION,
+            "자본QOQ" DOUBLE PRECISION,
+            "EPSQOQ" DOUBLE PRECISION,
 
-                "매출YOY" DOUBLE PRECISION,
-                "영업이익YOY" DOUBLE PRECISION,
-                "자본YOY" DOUBLE PRECISION,
-                "EPSYOY" DOUBLE PRECISION,
+            "매출YOY" DOUBLE PRECISION,
+            "영업이익YOY" DOUBLE PRECISION,
+            "자본YOY" DOUBLE PRECISION,
+            "EPSYOY" DOUBLE PRECISION,
 
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
-                PRIMARY KEY ("코드", "구분", "기간")
-            )
-        """
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(sql))
-                conn.execute(text(
-                    'CREATE INDEX IF NOT EXISTS idx_naver_fin_code ON tb_naver_fin ("코드")'
-                ))
-            if verbose:
-                print("PostgreSQL: tb_naver_fin 테이블 준비 완료")
-            return True
-        except Exception as e:
-            print(f"PostgreSQL tb_naver_fin 생성 오류: {e}")
-            return False
-    '''
-    # 기존 CREATE TABLE / CREATE INDEX SQL 보존. 자동 생성은 비활성화.
-    return True
+            PRIMARY KEY ("코드", "구분", "기간")
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                'CREATE INDEX IF NOT EXISTS idx_naver_fin_code ON tb_naver_fin ("코드")'
+            ))
+        if verbose:
+            print("PostgreSQL: tb_naver_fin 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_naver_fin 생성 오류: {e}")
+        return False
 
 
 def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
@@ -1056,6 +1042,8 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
     """)
 
     try:
+        if not create_tb_naver_fin(verbose=verbose):
+            return False
         with engine.begin() as conn:
             conn.execute(sql, rows)
         if verbose:
@@ -1066,7 +1054,10 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
         return False
 
 def select_naver_fin(code):
-    """종목별 재무제표 조회."""
+    """종목별 재무제표 조회 및 단계별 소요시간 측정."""
+    import time
+
+    total_start = time.perf_counter()
     c = str(code).zfill(6)
 
     sql = text("""
@@ -1092,12 +1083,36 @@ def select_naver_fin(code):
         ORDER BY a."구분" DESC, a."기간" ASC
     """)
 
+    connect_start = time.perf_counter()
+
     try:
         with engine.connect() as conn:
+            connect_time = time.perf_counter() - connect_start
+
+            execute_start = time.perf_counter()
             result = conn.execute(sql, {"code": c})
+            execute_time = time.perf_counter() - execute_start
+
+            fetch_start = time.perf_counter()
             rows = result.fetchall()
+            fetch_time = time.perf_counter() - fetch_start
+
+            convert_start = time.perf_counter()
             df = pd.DataFrame(rows, columns=result.keys())
             df = df.where(pd.notnull(df), None)
+            convert_time = time.perf_counter() - convert_start
+
+        total_time = time.perf_counter() - total_start
+
+        print(
+            f"[DB FIN] {c} | "
+            f"연결: {connect_time:.3f}s | "
+            f"실행: {execute_time:.3f}s | "
+            f"수신: {fetch_time:.3f}s | "
+            f"변환: {convert_time:.3f}s | "
+            f"전체: {total_time:.3f}s",
+            flush=True
+        )
 
         return df
 
@@ -1125,33 +1140,29 @@ def select_naver_fin(code):
 # 테마주
 
 def create_tb_theme(verbose: bool = False) -> bool:
-    '''
-        """테마 및 편입 종목 테이블(tb_theme)과 인덱스를 생성합니다."""
-        sql = """
-            CREATE TABLE IF NOT EXISTS tb_theme (
-                code VARCHAR(10) NOT NULL,
-                name VARCHAR(100),
-                theme VARCHAR(150) NOT NULL
-            )
-        """
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(sql))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_theme_code ON tb_theme (code)"
-                ))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_theme_name ON tb_theme (theme)"
-                ))
-            if verbose:
-                print("PostgreSQL: tb_theme 테이블 준비 완료")
-            return True
-        except Exception as e:
-            print(f"PostgreSQL tb_theme 생성 오류: {e}")
-            return False
-    '''
-    # 기존 CREATE TABLE / CREATE INDEX SQL 보존. 자동 생성은 비활성화.
-    return True
+    """테마 및 편입 종목 테이블(tb_theme)과 인덱스를 생성합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_theme (
+            code VARCHAR(10) NOT NULL,
+            name VARCHAR(100),
+            theme VARCHAR(150) NOT NULL
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_theme_code ON tb_theme (code)"
+            ))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_theme_name ON tb_theme (theme)"
+            ))
+        if verbose:
+            print("PostgreSQL: tb_theme 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_theme 생성 오류: {e}")
+        return False
 
 
 def insert_tb_theme(list_theme, verbose: bool = False) -> bool:
@@ -1209,34 +1220,30 @@ def insert_tb_theme(list_theme, verbose: bool = False) -> bool:
 # ============================================================
 
 def create_tb_hoga(verbose: bool = False) -> bool:
-    '''
-        """1~10차 매도/매수 호가 및 잔량 테이블(tb_hoga)을 생성합니다."""
-        col_defs = ",\n            ".join(
-            f"offer{i} BIGINT, offer_rem{i} BIGINT, bid{i} BIGINT, bid_rem{i} BIGINT"
-            for i in range(1, 11)
+    """1~10차 매도/매수 호가 및 잔량 테이블(tb_hoga)을 생성합니다."""
+    col_defs = ",\n            ".join(
+        f"offer{i} BIGINT, offer_rem{i} BIGINT, bid{i} BIGINT, bid_rem{i} BIGINT"
+        for i in range(1, 11)
+    )
+    sql = f"""
+        CREATE TABLE IF NOT EXISTS tb_hoga (
+            code VARCHAR(6) PRIMARY KEY,
+            {col_defs},
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
-        sql = f"""
-            CREATE TABLE IF NOT EXISTS tb_hoga (
-                code VARCHAR(6) PRIMARY KEY,
-                {col_defs},
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(sql))
-                conn.execute(text(
-                    "CREATE INDEX IF NOT EXISTS idx_hoga_updated_at ON tb_hoga (updated_at)"
-                ))
-            if verbose:
-                print("PostgreSQL: tb_hoga 테이블 준비 완료")
-            return True
-        except Exception as e:
-            print(f"PostgreSQL tb_hoga 생성 오류: {e}")
-            return False
-    '''
-    # 기존 CREATE TABLE / CREATE INDEX SQL 보존. 자동 생성은 비활성화.
-    return True
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_hoga_updated_at ON tb_hoga (updated_at)"
+            ))
+        if verbose:
+            print("PostgreSQL: tb_hoga 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_hoga 생성 오류: {e}")
+        return False
 
 
 def _normalize_hoga_row(code: str, data: dict) -> dict:
@@ -1414,6 +1421,43 @@ def select_st_hoga(mode: str):
 
 # 관심 종목
 
+def create_tb_gwansim():
+    sql_group = text("""
+        CREATE TABLE IF NOT EXISTS tb_gwansim_group (
+            group_id SERIAL PRIMARY KEY,
+            group_name VARCHAR(100) NOT NULL,
+            order_no INTEGER NOT NULL DEFAULT 0,
+            reg_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+    """)
+
+    sql_stock = text("""
+        CREATE TABLE IF NOT EXISTS tb_gwansim_stock (
+            group_id INTEGER NOT NULL REFERENCES tb_gwansim_group(group_id) ON DELETE CASCADE,
+            shcode VARCHAR(20) NOT NULL,
+            order_no INTEGER NOT NULL DEFAULT 0,
+            reg_date TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (group_id, shcode)
+        );
+    """)
+
+    sql_idx = text("""
+        CREATE INDEX IF NOT EXISTS idx_gwansim_stock_group
+        ON tb_gwansim_stock (group_id);
+    """)
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(sql_group)
+            conn.execute(sql_stock)
+            conn.execute(sql_idx)
+        print("✅ 관심 종목 시스템 테이블 및 인덱스 생성 완료!")
+        return True
+    except Exception as e:
+        print(f"❌ 테이블 생성 중 오류 발생: {e}")
+        return False
+
+
 def select_tb_gwansim_group():
     sql = text("""
         SELECT group_id, group_name, order_no, reg_date
@@ -1429,6 +1473,7 @@ def select_tb_gwansim_group():
 
 
 def insert_tb_gwansim_group(group_name):
+    create_tb_gwansim()
     sql = text("""
         INSERT INTO tb_gwansim_group (group_name, order_no, reg_date)
         VALUES (
@@ -1473,6 +1518,7 @@ def delete_gwansim_group(group_id):
 
 
 def insert_tb_gwansim_stock(group_id, shcode):
+    create_tb_gwansim()
     try:
         gid = int(group_id)
         code = str(shcode).strip()
@@ -1608,35 +1654,31 @@ DEFAULT_CHECKBOXES = {
 
 
 def create_tb_checkbox(verbose: bool = False) -> bool:
-    '''
-        sql = text("""
-            CREATE TABLE IF NOT EXISTS tb_checkbox (
-                checkbox_id VARCHAR(50) PRIMARY KEY,
-                checked BOOLEAN NOT NULL DEFAULT TRUE
-            )
-        """)
-        insert_default_sql = text("""
-            INSERT INTO tb_checkbox (checkbox_id, checked)
-            VALUES (:checkbox_id, :checked)
-            ON CONFLICT (checkbox_id) DO NOTHING
-        """)
-        try:
-            with engine.begin() as conn:
-                conn.execute(sql)
-                for checkbox_id, checked in DEFAULT_CHECKBOXES.items():
-                    conn.execute(
-                        insert_default_sql,
-                        {"checkbox_id": checkbox_id, "checked": bool(checked)},
-                    )
-            if verbose:
-                print("PostgreSQL: tb_checkbox 준비 완료")
-            return True
-        except Exception as e:
-            print(f"PostgreSQL tb_checkbox 생성 오류: {e}")
-            return False
-    '''
-    # 기존 CREATE TABLE / CREATE INDEX SQL 보존. 자동 생성은 비활성화.
-    return True
+    sql = text("""
+        CREATE TABLE IF NOT EXISTS tb_checkbox (
+            checkbox_id VARCHAR(50) PRIMARY KEY,
+            checked BOOLEAN NOT NULL DEFAULT TRUE
+        )
+    """)
+    insert_default_sql = text("""
+        INSERT INTO tb_checkbox (checkbox_id, checked)
+        VALUES (:checkbox_id, :checked)
+        ON CONFLICT (checkbox_id) DO NOTHING
+    """)
+    try:
+        with engine.begin() as conn:
+            conn.execute(sql)
+            for checkbox_id, checked in DEFAULT_CHECKBOXES.items():
+                conn.execute(
+                    insert_default_sql,
+                    {"checkbox_id": checkbox_id, "checked": bool(checked)},
+                )
+        if verbose:
+            print("PostgreSQL: tb_checkbox 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_checkbox 생성 오류: {e}")
+        return False
 
 
 def update_tb_checkbox(checkbox_id: str, checked: bool) -> bool:
@@ -1785,7 +1827,11 @@ def select_hoga_strategy_stocks(mode: str = "buy") -> list[dict]:
             > COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
         """
     elif mode == "etc":
-        where_clause = "TRUE"
+        where_clause = """
+            COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
+            =
+            COALESCE(h.offer_rem1, 0) + COALESCE(h.offer_rem2, 0)
+        """
     else:  # buy: 매수 1, 2호가 잔량이 매도 1, 2호가 잔량보다 큰 경우
         where_clause = """
             COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
