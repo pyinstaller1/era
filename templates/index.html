@@ -1,4 +1,4 @@
-﻿﻿<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
@@ -398,16 +398,15 @@
             </div>
 
             <div id="macd-container" style="width:700px; height:80px; margin-top:-5px; position:relative; overflow:hidden;">
-                <div id="macd-label" style="position:absolute; top:0px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
+                <div id="macd-label" style="position:absolute; top:8px; left:5px; font-size:16px; font-weight:bold; color:#1976D2; pointer-events:none; white-space:nowrap; z-index:10;">MACD</div>
             </div>
 
             <div style="position:relative; width:700px;">
-                <div id="flow-legend" style="position:absolute; top:0px; left:8px; z-index:10; font-size:11px; background:rgba(255,255,255,0.8); padding:2px 3px; border-radius:3px; pointer-events:none;">
+                <div id="flow-legend" style="position:absolute; top:8px; left:8px; z-index:10; font-size:11px; background:rgba(255,255,255,0.8); padding:2px 3px; border-radius:3px; pointer-events:none;">
                     <span style="color:rgb(214,0,0);font-weight:bold;">외국인</span>
                     <span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold;">기관</span>
                     <span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold;">개인</span>
                 </div>
-                <div id="flow-hud" style="position:absolute; top:19px; left:8px; z-index:12; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; pointer-events:none; display:none;"></div>
                 <div id="flow-container" style="width:700px; height:120px; overflow:hidden;"></div>
             </div>
 
@@ -1363,36 +1362,6 @@ function renderIlbongChart(data) {
             crosshairMarkerVisible: false,
         });
         zeroLine.setData(chartData.map(d => ({ time: d.time, value: 0 })));
-
-        const flowHud = document.getElementById('flow-hud');
-        const flowLegend = document.getElementById('flow-legend');
-        flowChart.subscribeCrosshairMove(param => {
-            if (!flowHud) return;
-            if (!param || !param.time || !param.point ||
-                param.point.x < 0 || param.point.y < 0 ||
-                param.point.x > flowContainer.clientWidth ||
-                param.point.y > flowContainer.clientHeight) {
-                flowHud.style.display = 'none';
-                return;
-            }
-            const timeKey = typeof param.time === 'string'
-                ? param.time
-                : `${param.time.year}-${String(param.time.month).padStart(2, '0')}-${String(param.time.day).padStart(2, '0')}`;
-            const row = dataByTime.get(timeKey);
-            if (!row) {
-                flowHud.style.display = 'none';
-                return;
-            }
-            const fmtFlow = value => {
-                const n = Number(value || 0);
-                const color = n > 0 ? '#d60000' : (n < 0 ? '#0057d8' : '#333');
-                return `<span style="color:${color};font-weight:400;">${Math.round(n).toLocaleString('ko-KR')}</span>`;
-            };
-            flowHud.innerHTML =
-                `${fmtFlow(row['외국인'])}&nbsp;&nbsp;${fmtFlow(row['기관'])}&nbsp;&nbsp;${fmtFlow(row['개인'])}` +
-                `&nbsp;&nbsp;<span style="color:#222;font-weight:700;">${timeKey.slice(5)}</span>`;
-            flowHud.style.display = 'block';
-        });
     }
 
     const maxIdx = chartData.length - 1;
