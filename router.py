@@ -1,15 +1,38 @@
 
 from fastapi import APIRouter, HTTPException, Request, Body, Query
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
+import sys
 import math
 import json
 import time
-import db
+import threading
+import db, db_back
+import back
 import gwansim
 import hoga
 import ilbong
+# collect 모듈 이름 충돌 및 이전 모듈 캐시 방지
+import importlib.util
+from pathlib import Path
+
+_collect_path = Path(__file__).resolve().with_name("collect.py")
+_collect_spec = importlib.util.spec_from_file_location(
+    "_ls_project_collect",
+    _collect_path,
+)
+if _collect_spec is None or _collect_spec.loader is None:
+    raise ImportError(f"collect.py를 찾을 수 없습니다: {_collect_path}")
+
+collect = importlib.util.module_from_spec(_collect_spec)
+sys.modules["_ls_project_collect"] = collect
+_collect_spec.loader.exec_module(collect)
+
+if not hasattr(collect, "start_fin_collection") or not hasattr(collect, "subscribe_fin"):
+    raise ImportError(
+        f"잘못된 collect.py가 로드되었습니다: {_collect_path}"
+    )
 import naver_fin
 import start_kospi
 import theme
@@ -151,23 +174,17 @@ async def api_update_stock_order(request: Request):
 # ============================================================
 @router.get("/ilbong")
 def api_get_ilbong(code: str, days: int = 150, refresh: bool = False):
-    total_start = time.perf_counter()
     c = str(code).zfill(6)
 
-    query_start = time.perf_counter()
-    df = ilbong.get_ilbong(code=c, days=days, refresh=refresh, save_db=False)
-    query_time = time.perf_counter() - query_start
-
-    convert_start = time.perf_counter()
-    records = _clean_records(df.to_dict("records")) if not df.empty else []
-    convert_time = time.perf_counter() - convert_start
-
-    total_time = time.perf_counter() - total_start
-    print(
-        f"[ILBONG] {c} | 데이터조회: {query_time:.3f}s | "
-        f"변환: {convert_time:.3f}s | 전체: {total_time:.3f}s",
-        flush=True,
+    df = ilbong.get_ilbong(
+        code=c,
+        days=days,
+        refresh=refresh,
+        save_db=False
     )
+
+    records = _clean_records(df.to_dict("records")) if not df.empty else []
+
     return {"code": c, "list_ilbong": records}
 
 
@@ -180,32 +197,257 @@ async def api_refresh_ilbong(request: Request):
     return {"success": not df.empty, "code": code, "message": msg, "count": len(df)}
 
 
+# ============================================================
+# 일봉 수집 페이지 및 실시간 수집 API
+# ============================================================
+
+@router.get("/collect", response_class=HTMLResponse)
+def page_collect_ilbong(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="collect.html",
+        context={},
+    )
+
+
+@router.post("/api/collect/ilbong/start")
+async def api_collect_ilbong_start(request: Request):
+    payload = await _read_payload(request)
+    days_raw = payload.get("days", 1)
+
+    try:
+        days = int(days_raw)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="수집 일수는 정수여야 합니다.",
+        )
+
+    if not 1 <= days <= 500:
+        raise HTTPException(
+            status_code=400,
+            detail="수집 일수는 1~500 사이여야 합니다.",
+        )
+
+    result = collect.start_collection(days=days)
+
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=409,
+            detail=result.get(
+                "message",
+                "일봉 수집을 시작하지 못했습니다.",
+            ),
+        )
+
+    return result
+
+
+
+
+
+@router.get("/api/collect/ilbong/stream")
+async def api_collect_ilbong_stream():
+
+    async def event_stream():
+        async for message in collect.subscribe():
+            if message is None:
+                yield ": keep-alive\n\n"
+            else:
+                yield (
+                    f"data: {json.dumps(message, ensure_ascii=False)}\n\n"
+                )
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+@router.get("/api/collect/ilbong/db-status")
+def api_collect_ilbong_db_status():
+    rows = db.select_tb_ilbong_date()
+
+    result = []
+
+    weekday_map = {
+        "Mon": "월",
+        "Tue": "화",
+        "Wed": "수",
+        "Thu": "목",
+        "Fri": "금",
+        "Sat": "토",
+        "Sun": "일",
+    }
+
+    for row in rows:
+        last_date_value = row["last_date"]
+
+        if last_date_value:
+            date_text = last_date_value.strftime("%m-%d")
+            weekday = last_date_value.strftime("%a")
+            last_date = f"{date_text}({weekday_map[weekday]})"
+        else:
+            last_date = "데이터 없음"
+
+        result.append({
+            "sort_order": row["sort_order"],
+            "code": str(row["code"]).zfill(6),
+            "name": row["name"],
+            "row_count": int(row["row_count"]),
+            "last_date": last_date,
+        })
+
+    return {"data": result}
+
+
+
+
+
+
+
+@router.post("/api/collect/fin/start")
+def api_collect_fin_start():
+    result = collect.start_fin_collection()
+
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=409,
+            detail=result.get("message", "재무 수집을 시작하지 못했습니다."),
+        )
+
+    return result
+
+
+@router.get("/api/collect/fin/stream")
+async def api_collect_fin_stream():
+
+    async def event_stream():
+        async for message in collect.subscribe_fin():
+            if message is None:
+                yield ": keep-alive\n\n"
+            else:
+                yield (
+                    f"data: {json.dumps(message, ensure_ascii=False)}\n\n"
+                )
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/api/collect/fin/db-status")
+def api_collect_fin_db_status():
+    rows = db.select_tb_kospi_name()
+    result = []
+
+    for row in rows:
+        code = str(row[0]).zfill(6)
+        name = row[1]
+        df = db.select_naver_fin(code)
+
+        updated_at = None
+
+        if df is not None and not df.empty and "updated_at" in df.columns:
+            values = df["updated_at"].dropna()
+
+            if not values.empty:
+                updated_at = str(values.max())
+
+        result.append({
+            "code": code,
+            "name": name,
+            "updated_at": updated_at or "데이터 없음",
+        })
+
+    return {"data": result}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 @router.get("/fin")
 def api_get_fin(code: str):
-    total_start = time.perf_counter()
     c = str(code).zfill(6)
 
     select_fn = getattr(db, "select_naver_fin", None)
     if not callable(select_fn):
-        raise HTTPException(status_code=501, detail="select_naver_fin 함수가 준비되지 않았습니다.")
+        raise HTTPException(
+            status_code=501,
+            detail="select_naver_fin 함수가 준비되지 않았습니다."
+        )
 
-    query_start = time.perf_counter()
     df = select_fn(c)
-    query_time = time.perf_counter() - query_start
 
-    convert_start = time.perf_counter()
     records = (
         _clean_records(df.to_dict("records"))
         if df is not None and not df.empty else []
     )
-    convert_time = time.perf_counter() - convert_start
 
-    total_time = time.perf_counter() - total_start
-    print(
-        f"[FIN] {c} | 데이터조회: {query_time:.3f}s | "
-        f"변환: {convert_time:.3f}s | 전체: {total_time:.3f}s",
-        flush=True,
-    )
     return {"code": c, "data": records}
 
 
@@ -306,6 +548,44 @@ async def api_save_checkbox(request: Request):
     return {"success": updated, "checkboxes": select_fn()}
 
 
+
+
+# ============================================================
+# 지표 수집 전용 API
+# ============================================================
+@router.post("/api/collect/macro/start")
+async def api_collect_macro_start(request: Request):
+    payload = await _read_payload(request)
+    result = collect.start_macro_collection(payload.get("days", 500))
+    if not result.get("success"):
+        raise HTTPException(status_code=409, detail=result.get("message", "지표 수집 시작 실패"))
+    return result
+
+
+@router.get("/api/collect/macro/stream")
+async def api_collect_macro_stream():
+    async def event_stream():
+        async for message in collect.subscribe_macro():
+            if message is None:
+                yield ": keep-alive\n\n"
+            else:
+                yield f"data: {json.dumps(message, ensure_ascii=False)}\n\n"
+    return StreamingResponse(
+        event_stream(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/api/collect/macro/db-status")
+def api_collect_macro_db_status():
+    rows = db.select_tb_macro(code=None, start_date=None, end_date=None, limit=None)
+    if rows is None:
+        rows = []
+    records = [dict(row) if not isinstance(row, dict) else row for row in rows]
+    codes = {str(row.get("code") or "").strip() for row in records if row.get("code")}
+    dates = [row.get("date") for row in records if row.get("date") is not None]
+    latest = max(dates) if dates else None
+    return {"count": len(codes), "latest_date": str(latest)[:10] if latest else None}
 
 
 # ============================================================
@@ -535,39 +815,134 @@ def page_golden(request: Request):
         context={},
     )
 
+
+# Golden 실행 중인 PostgreSQL 백엔드 PID 관리
+_golden_lock = threading.Lock()
+_golden_running: dict[str, int] = {}
+_golden_cancel_pending: set[str] = set()
+
+
+@router.get("/golden_schema")
+def golden_schema():
+    """현재 접속 계정이 접근 가능한 테이블과 컬럼 목록."""
+    sql = text("""
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE table_schema = ANY(current_schemas(false))
+        ORDER BY table_name, ordinal_position
+    """)
+    try:
+        with db.engine.connect() as conn:
+            rows = conn.execute(sql).fetchall()
+        tables = {}
+        for table_name, column_name in rows:
+            tables.setdefault(table_name, []).append(column_name)
+        return {"tables": tables}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+@router.post("/golden_api/cancel")
+def cancel_golden_sql(payload: dict = Body(...)):
+    request_id = str((payload or {}).get("request_id", "")).strip()
+    if not request_id:
+        return JSONResponse({"error": "request_id가 필요합니다."}, status_code=400)
+
+    with _golden_lock:
+        pid = _golden_running.get(request_id)
+        if pid is None:
+            # 실행 요청이 DB 연결을 확보하기 직전에 취소가 들어온 경우를 처리
+            _golden_cancel_pending.add(request_id)
+            return {"success": True, "pending": True}
+
+    try:
+        with db.engine.connect() as cancel_conn:
+            cancelled = cancel_conn.execute(
+                text("SELECT pg_cancel_backend(:pid)"),
+                {"pid": pid},
+            ).scalar()
+        return {"success": bool(cancelled), "cancelled": bool(cancelled)}
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
 @router.post("/golden_api")
-async def run_golden_sql(payload: dict = Body(...)):
-    sql_text = (payload or {}).get("sql", "").strip()
+def run_golden_sql(payload: dict = Body(...)):
+    sql_text = str((payload or {}).get("sql", "")).strip()
+    request_id = str((payload or {}).get("request_id", "")).strip()
+
     if not sql_text:
         return JSONResponse({"error": "SQL을 입력해 주세요."})
+    if not request_id:
+        return JSONResponse({"error": "request_id가 필요합니다."}, status_code=400)
+
+    started = time.perf_counter()
+    pid = None
 
     try:
         with db.engine.connect() as conn:
+            pid = conn.execute(text("SELECT pg_backend_pid()")).scalar()
+
+            with _golden_lock:
+                _golden_running[request_id] = int(pid)
+                cancel_before_execute = request_id in _golden_cancel_pending
+                _golden_cancel_pending.discard(request_id)
+
+            if cancel_before_execute:
+                return JSONResponse({
+                    "error": "쿼리 실행이 취소되었습니다.",
+                    "cancelled": True,
+                    "elapsed_ms": round((time.perf_counter() - started) * 1000, 2),
+                })
+
+            execute_started = time.perf_counter()
             result = conn.execute(text(sql_text))
+            columns = []
+            rows = []
+
             if result.returns_rows:
                 columns = list(result.keys())
-                rows = []
-                for r in result.fetchall():
+                for row in result.fetchall():
                     cleaned_row = []
-                    for v in r:
-                        if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                    for value in row:
+                        if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
                             cleaned_row.append(None)
                         else:
-                            cleaned_row.append(v)
+                            cleaned_row.append(value)
                     rows.append(cleaned_row)
-                body = {"columns": columns, "rows": rows}
             else:
-                body = {"columns": ["status"], "rows": [["OK"]]}
+                columns = ["status"]
+                rows = [["OK"]]
+
+            elapsed_ms = round((time.perf_counter() - execute_started) * 1000, 2)
+
+        body = {
+            "columns": columns,
+            "rows": rows,
+            "elapsed_ms": elapsed_ms,
+            "total_ms": round((time.perf_counter() - started) * 1000, 2),
+        }
         return Response(
             content=json.dumps(body, ensure_ascii=False, default=str, allow_nan=False),
             media_type="application/json",
         )
+
     except Exception as e:
-        return JSONResponse({"error": str(e)})
+        message = str(e)
+        cancelled = (
+            "canceling statement due to user request" in message.lower()
+            or "query canceled" in message.lower()
+        )
+        return JSONResponse({
+            "error": "쿼리 실행이 취소되었습니다." if cancelled else message,
+            "cancelled": cancelled,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000, 2),
+        })
+    finally:
+        with _golden_lock:
+            _golden_running.pop(request_id, None)
+            _golden_cancel_pending.discard(request_id)
 
-
-
-    
 
 
 
@@ -1108,3 +1483,193 @@ def api_st_dept_data(mode: str = "buy", codes: str | None = Query(default=None))
         "list_data": list_data,
         "json_ilbong": {},
     }
+
+
+# ============================================================
+# 지수 수집 API
+# ============================================================
+
+@router.post("/api/collect/jisu/start")
+async def api_collect_jisu_start(request: Request):
+    payload = await _read_payload(request)
+    try:
+        days = int(payload.get("days", 500))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="수집 일수는 정수여야 합니다.")
+    if not 1 <= days <= 500:
+        raise HTTPException(status_code=400, detail="수집 일수는 1~500 사이여야 합니다.")
+    result = collect.start_jisu_collection(days=days)
+    if not result.get("success"):
+        raise HTTPException(status_code=409, detail=result.get("message", "지수 수집을 시작하지 못했습니다."))
+    return result
+
+
+@router.get("/api/collect/jisu/stream")
+async def api_collect_jisu_stream():
+    async def event_stream():
+        async for message in collect.subscribe_jisu():
+            if message is None:
+                yield ": keep-alive\n\n"
+            else:
+                yield f"data: {json.dumps(message, ensure_ascii=False)}\n\n"
+    return StreamingResponse(
+        event_stream(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/api/collect/jisu/db-status")
+def api_collect_jisu_db_status():
+    rows = db.select_tb_jisu()
+    by_code = {}
+    for row in rows:
+        code = str(row.get("code", ""))
+        item = by_code.setdefault(code, {"count": 0, "last_date": None})
+        item["count"] += 1
+        date_value = row.get("date")
+        if date_value is not None and (item["last_date"] is None or str(date_value) > str(item["last_date"])):
+            item["last_date"] = date_value
+    latest = max((v["last_date"] for v in by_code.values() if v["last_date"] is not None), default=None)
+    return {"count": len(by_code), "latest_date": latest.strftime("%m-%d") if hasattr(latest, "strftime") else (str(latest)[5:10] if latest else None)}
+
+
+
+
+
+
+# ============================================================
+# MACD 백테스트
+# ============================================================
+# ============================================================
+# MACD 백테스트
+# ============================================================
+
+@router.get("/back_macd", response_class=HTMLResponse)
+def page_back_macd(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="back/back_macd.html",
+        context={}
+    )
+
+
+@router.get("/back_macd_data")
+def api_back_macd_data(
+    base_date: str = Query(...),
+    mode: str = Query(default="buy")
+):
+    if not base_date.isdigit() or len(base_date) != 8:
+        raise HTTPException(
+            status_code=400,
+            detail="기준일은 YYYYMMDD 형식으로 입력하세요."
+        )
+
+    if mode not in ("buy", "sell", "etc"):
+        raise HTTPException(
+            status_code=400,
+            detail="잘못된 검색 조건입니다."
+        )
+
+    rows = back.back_macd(
+        base_date=base_date,
+        mode=mode
+    )
+
+    return {
+        "base_date": base_date,
+        "mode": mode,
+        "count": len(rows),
+        "list_data": _clean_records(rows)
+    }
+
+
+@router.get("/back_macd_detail")
+def api_back_macd_detail(
+    code: str = Query(...),
+    base_date: str = Query(...),
+    mode: str = Query(default="buy")
+):
+    if not base_date.isdigit() or len(base_date) != 8:
+        raise HTTPException(
+            status_code=400,
+            detail="기준일은 YYYYMMDD 형식으로 입력하세요."
+        )
+
+    if mode not in ("buy", "sell", "etc"):
+        raise HTTPException(
+            status_code=400,
+            detail="잘못된 검색 조건입니다."
+        )
+
+    code = str(code).zfill(6)
+
+    # --------------------------------------------------------
+    # 1. 백테스트 결과에서 해당 종목의 매매 정보 조회
+    # --------------------------------------------------------
+    back_rows = back.back_macd(
+        base_date=base_date,
+        mode=mode
+    )
+
+    trade_info = next(
+        (
+            row for row in back_rows
+            if str(row.get("code", "")).zfill(6) == code
+        ),
+        None
+    )
+
+    entry_date = trade_info.get("entry_date") if trade_info else None
+    hit_date = trade_info.get("hit_date") if trade_info else None
+
+    # --------------------------------------------------------
+    # 2. 기준일 당시 MACD
+    # --------------------------------------------------------
+    macd_data = db_back.select_back_macd_series(
+        code=code,
+        base_date=base_date,
+        limit_days=150
+    )
+
+    # --------------------------------------------------------
+    # 3. 기준일 당시 일봉
+    # --------------------------------------------------------
+    ilbong_data = db_back.select_back_ilbong_series(
+        code=code,
+        base_date=base_date,
+        limit_days=150
+    )
+
+    # --------------------------------------------------------
+    # 4. 진입일 이후 일봉 (익절/손절 확인용)
+    # --------------------------------------------------------
+    forward_ilbong_data = []
+
+    if entry_date:
+        forward_ilbong_data = db_back.select_back_forward_ilbong_series(
+            code=code,
+            entry_date=entry_date
+        )
+
+    # --------------------------------------------------------
+    # 5. 현재까지 저장된 MACD (참고용)
+    # --------------------------------------------------------
+    # 진입일/청산일 마커가 현재 MACD 차트 범위 밖으로 빠지지 않도록
+    # DB에 저장된 전체 MACD 시계열을 조회한다. 외부 API 호출 없음.
+    current_macd = db_back.select_current_back_macd_series(code)
+
+    return {
+        "code": code,
+        "base_date": base_date,
+
+        "trade_info": _clean_records([trade_info])[0] if trade_info else None,
+        "entry_date": str(entry_date) if entry_date else None,
+        "hit_date": str(hit_date) if hit_date else None,
+
+        "macd_data": _clean_records(macd_data),
+        "ilbong_data": _clean_records(ilbong_data),
+        "forward_ilbong_data": _clean_records(forward_ilbong_data),
+
+        "current_macd": _clean_records(current_macd)
+    }
+

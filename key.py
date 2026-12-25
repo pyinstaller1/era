@@ -9,5 +9,10 @@ CONFIG = {
         "URL": "https://openapi.koreainvestment.com:9443",
         "APP_KEY": "PSWKrtHnunBytFSNk3Bb0HH2IFdDYyVqgKF9",
         "APP_SECRET": "vLvvXVaNfleBYM8zo6eIH7jSa3kpMMMKxfIvI37xACkoPPbUw5RXpcHzp+zNu2mi8q1RD5xkMQFGNKka2SJ2MYgwrOtAVRIHhIwtJCwoqIwKWDRV9a0LYfqsfZS9pHlOIQQ5ykpkjpCMX6GB5XihmI21xbJ1ixwTLp/tv+iNgoZ2HQJ6YcU="
+    },
+    "real2": {
+        "URL": "https://openapi.koreainvestment.com:9443",
+        "APP_KEY": "PSJzOTL23kB5eMXftDKEAJzhgBJrAgr1LFuF",
+        "APP_SECRET": "tZM42rWYdqqyB8uaD5CU/qu60KHO/B/iUohs9rUD3bUyTOuaykSdalkWgrpqVpPs4KBcCc9R0TTgozTnlPDirc8dhRNKYZX9iBuXGU05OqnMwnZmuwaZjhF/0AHY9R8gtAuoBHgX9uhyoz5Q1jSQly4jknMmR+KAGhFSTOTWiuXcsPKu2DE="
     }
 }

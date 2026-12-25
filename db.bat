@@ -1,2 +1,2 @@
 cls
-"D:\app\ls\PostgreSQL\17\bin\psql.exe" -U postgres -h localhost -p 5432
+..\PostgreSQL\18\bin\psql -U postgres -h localhost -p 5432 -d db_ls

@@ -339,10 +339,7 @@ def insert_tb_ilbong(ilbong_list, verbose: bool = False) -> bool:
 # 일봉 데이터 조회
 # ============================================================
 def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
-    """종목별 일봉 데이터 조회 및 단계별 소요시간 측정."""
-    import time
-
-    total_start = time.perf_counter()
+    """종목별 일봉 데이터 조회."""
 
     c = str(code).zfill(6)
     params = {"code": c}
@@ -380,51 +377,29 @@ def select_tb_ilbong(code, start_date=None, end_date=None, limit=None):
         """
 
     try:
-        connect_start = time.perf_counter()
-
         with engine.connect() as conn:
-            connect_time = time.perf_counter() - connect_start
+            rows = conn.execute(text(sql), params).mappings().all()
 
-            execute_start = time.perf_counter()
-            result = conn.execute(text(sql), params)
-            execute_time = time.perf_counter() - execute_start
+        cleaned_rows = []
 
-            fetch_start = time.perf_counter()
-            rows = result.mappings().all()
-            fetch_time = time.perf_counter() - fetch_start
-
-            clean_start = time.perf_counter()
-            cleaned_rows = []
-
-            for row in rows:
-                item = {}
-                for k, v in dict(row).items():
-                    if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
-                        item[k] = None
-                    else:
-                        item[k] = v
-                cleaned_rows.append(item)
-
-            clean_time = time.perf_counter() - clean_start
-
-        total_time = time.perf_counter() - total_start
-
-        print(
-            f"[DB ILBONG] {c} | "
-            f"연결: {connect_time:.3f}s | "
-            f"실행: {execute_time:.3f}s | "
-            f"수신: {fetch_time:.3f}s | "
-            f"정리: {clean_time:.3f}s | "
-            f"행: {len(cleaned_rows)} | "
-            f"전체: {total_time:.3f}s",
-            flush=True
-        )
+        for row in rows:
+            item = {}
+            for k, v in dict(row).items():
+                if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
+                    item[k] = None
+                else:
+                    item[k] = v
+            cleaned_rows.append(item)
 
         return cleaned_rows
 
     except Exception as e:
         print(f"PostgreSQL tb_ilbong 조회 오류: {e}", flush=True)
         return []
+    
+
+
+
 
 
 # ============================================================
@@ -1054,10 +1029,7 @@ def insert_naver_fin(dict_total, verbose: bool = False) -> bool:
         return False
 
 def select_naver_fin(code):
-    """종목별 재무제표 조회 및 단계별 소요시간 측정."""
-    import time
-
-    total_start = time.perf_counter()
+    """종목별 재무제표 조회."""
     c = str(code).zfill(6)
 
     sql = text("""
@@ -1083,36 +1055,13 @@ def select_naver_fin(code):
         ORDER BY a."구분" DESC, a."기간" ASC
     """)
 
-    connect_start = time.perf_counter()
-
     try:
         with engine.connect() as conn:
-            connect_time = time.perf_counter() - connect_start
-
-            execute_start = time.perf_counter()
             result = conn.execute(sql, {"code": c})
-            execute_time = time.perf_counter() - execute_start
-
-            fetch_start = time.perf_counter()
             rows = result.fetchall()
-            fetch_time = time.perf_counter() - fetch_start
 
-            convert_start = time.perf_counter()
             df = pd.DataFrame(rows, columns=result.keys())
             df = df.where(pd.notnull(df), None)
-            convert_time = time.perf_counter() - convert_start
-
-        total_time = time.perf_counter() - total_start
-
-        print(
-            f"[DB FIN] {c} | "
-            f"연결: {connect_time:.3f}s | "
-            f"실행: {execute_time:.3f}s | "
-            f"수신: {fetch_time:.3f}s | "
-            f"변환: {convert_time:.3f}s | "
-            f"전체: {total_time:.3f}s",
-            flush=True
-        )
 
         return df
 
@@ -1122,7 +1071,6 @@ def select_naver_fin(code):
             flush=True
         )
         return pd.DataFrame()
-
 
 
 
@@ -1473,7 +1421,6 @@ def select_tb_gwansim_group():
 
 
 def insert_tb_gwansim_group(group_name):
-    create_tb_gwansim()
     sql = text("""
         INSERT INTO tb_gwansim_group (group_name, order_no, reg_date)
         VALUES (
@@ -1518,7 +1465,6 @@ def delete_gwansim_group(group_id):
 
 
 def insert_tb_gwansim_stock(group_id, shcode):
-    create_tb_gwansim()
     try:
         gid = int(group_id)
         code = str(shcode).strip()
@@ -1726,13 +1672,16 @@ def select_tb_checkbox() -> dict:
 def select_macd_strategy_stocks(mode: str = "buy") -> list[dict]:
     if mode == "sell":
         cond = "prev_macd >= prev_macd9 AND curr_macd < curr_macd9"
+        day_cond = """NOT EXISTS (SELECT 1 FROM ranked r1 JOIN ranked r2 ON r1.code = r2.code AND r2.rn = r1.rn + 1 WHERE r1.code = p.code AND r1.rn <= 10 AND r1.macd >= r1.macd9 AND r2.macd < r2.macd9)"""
     elif mode == "etc":
         cond = (
             "NOT ((prev_macd <= prev_macd9 AND curr_macd > curr_macd9) "
             "OR (prev_macd >= prev_macd9 AND curr_macd < curr_macd9))"
         )
+        day_cond = "TRUE"
     else:
         cond = "prev_macd <= prev_macd9 AND curr_macd > curr_macd9"
+        day_cond = """NOT EXISTS (SELECT 1 FROM ranked r1 JOIN ranked r2 ON r1.code = r2.code AND r2.rn = r1.rn + 1 WHERE r1.code = p.code AND r1.rn <= 10 AND r1.macd < r1.macd9 AND r2.macd >= r2.macd9)"""
 
     sql = text(f"""
         WITH ranked AS (
@@ -1764,6 +1713,7 @@ def select_macd_strategy_stocks(mode: str = "buy") -> list[dict]:
         WHERE p.prev_macd IS NOT NULL
           AND p.curr_macd IS NOT NULL
           AND ({cond})
+          AND ({day_cond})
         ORDER BY COALESCE(k."순위", 999999), p.code
     """)
 
@@ -1816,37 +1766,47 @@ def select_macd_series_by_codes(codes: list[str], limit_days: int = 150) -> dict
 
 
 
-
-
-
-
 def select_hoga_strategy_stocks(mode: str = "buy") -> list[dict]:
-    if mode == "sell":
-        where_clause = """
-            COALESCE(h.offer_rem1, 0) + COALESCE(h.offer_rem2, 0)
-            > COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
-        """
-    elif mode == "etc":
-        where_clause = """
-            COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
-            =
-            COALESCE(h.offer_rem1, 0) + COALESCE(h.offer_rem2, 0)
-        """
-    else:  # buy: 매수 1, 2호가 잔량이 매도 1, 2호가 잔량보다 큰 경우
-        where_clause = """
-            COALESCE(h.bid_rem1, 0) + COALESCE(h.bid_rem2, 0)
-            > COALESCE(h.offer_rem1, 0) + COALESCE(h.offer_rem2, 0)
-        """
+    # 매수 조건
+    buy_condition = """
+        COALESCE(h.bid_rem1, 0) >= 500
+        AND COALESCE(h.bid_rem2, 0) >= 300
+        AND COALESCE(h.offer_rem1, 0) < COALESCE(h.bid_rem1, 0) / 10.0
+        AND COALESCE(h.offer_rem2, 0) < COALESCE(h.bid_rem1, 0) / 10.0
+        AND COALESCE(h.offer_rem3, 0) < COALESCE(h.bid_rem1, 0) / 10.0
+        AND COALESCE(h.offer_rem4, 0) < COALESCE(h.bid_rem1, 0) / 10.0
+        AND COALESCE(h.offer_rem5, 0) < COALESCE(h.bid_rem1, 0) / 10.0
+    """
+
+    # 매도 조건
+    sell_condition = """
+        COALESCE(h.offer_rem1, 0) >= 500
+        AND COALESCE(h.offer_rem2, 0) >= 300
+        AND COALESCE(h.bid_rem1, 0) < COALESCE(h.offer_rem1, 0) / 10.0
+        AND COALESCE(h.bid_rem2, 0) < COALESCE(h.offer_rem1, 0) / 10.0
+        AND COALESCE(h.bid_rem3, 0) < COALESCE(h.offer_rem1, 0) / 10.0
+        AND COALESCE(h.bid_rem4, 0) < COALESCE(h.offer_rem1, 0) / 10.0
+        AND COALESCE(h.bid_rem5, 0) < COALESCE(h.offer_rem1, 0) / 10.0
+    """
+
+    if mode == "buy":
+        where_clause = f"({buy_condition})"
+    elif mode == "sell":
+        where_clause = f"({sell_condition})"
+    else:
+        where_clause = f"NOT ({buy_condition}) AND NOT ({sell_condition})"
 
     cols = [
         "LPAD(CAST(h.code AS TEXT), 6, '0') AS code",
         'COALESCE(k."종목명", LPAD(CAST(h.code AS TEXT), 6, \'0\')) AS name',
     ]
+
     for i in range(1, 11):
         cols.append(f"h.offer{i}")
         cols.append(f"h.offer_rem{i}")
         cols.append(f"h.bid{i}")
         cols.append(f"h.bid_rem{i}")
+
     cols.append("h.updated_at")
 
     sql = text(f"""
@@ -1862,20 +1822,19 @@ def select_hoga_strategy_stocks(mode: str = "buy") -> list[dict]:
     with engine.connect() as conn:
         rows = [dict(r) for r in conn.execute(sql).mappings().all()]
 
-    rem_keys = [f"offer_rem{i}" for i in range(1, 11)] + [f"bid_rem{i}" for i in range(1, 11)]
+    rem_keys = (
+        [f"offer_rem{i}" for i in range(1, 11)]
+        + [f"bid_rem{i}" for i in range(1, 11)]
+    )
+
     for row in rows:
         vals = [float(row.get(k) or 0) for k in rem_keys]
         row["max_rem"] = max(vals) if vals and max(vals) > 0 else 1
+
         if row.get("updated_at") is not None:
             row["updated_at"] = str(row["updated_at"])
 
     return rows
-
-
-
-
-
-
 
 
 
@@ -3779,3 +3738,60 @@ def select_dept_series_by_codes(codes: list[str], limit_periods: int = 8) -> dic
         })
 
     return result_map
+
+
+
+
+# ============================================================
+# 일봉 첫 번째·마지막 종목 저장 현황 조회
+# ============================================================
+
+def select_tb_ilbong_date():
+    """시가총액 기준 첫 번째·마지막 종목의 일봉 저장 현황을 조회합니다."""
+
+    sql = """
+        WITH boundary AS (
+            (
+                SELECT
+                    "코드" AS code,
+                    "종목명" AS name,
+                    1 AS sort_order
+                FROM tb_kospi
+                ORDER BY "시가총액" DESC NULLS LAST, "코드"
+                LIMIT 1
+            )
+            UNION ALL
+            (
+                SELECT
+                    "코드" AS code,
+                    "종목명" AS name,
+                    2 AS sort_order
+                FROM tb_kospi
+                ORDER BY "시가총액" ASC NULLS LAST, "코드" DESC
+                LIMIT 1
+            )
+        )
+        SELECT
+            b.sort_order,
+            b.code,
+            b.name,
+            COUNT(i.date) AS row_count,
+            MAX(i.date) AS last_date
+        FROM boundary b
+        LEFT JOIN tb_ilbong i
+            ON i.code = LPAD(b.code::text, 6, '0')
+        GROUP BY
+            b.sort_order,
+            b.code,
+            b.name
+        ORDER BY b.sort_order
+    """
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text(sql)).mappings().all()
+            return [dict(row) for row in rows]
+
+    except Exception as e:
+        print(f"PostgreSQL 일봉 저장 현황 조회 오류: {e}", flush=True)
+        return []

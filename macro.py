@@ -114,11 +114,12 @@ def _normalize_macro_df(code: str, df: pd.DataFrame, days: int) -> pd.DataFrame:
     return out[MACRO_COLS]
 
 
-def fetch_fdr_all(days: int = 500) -> pd.DataFrame:
+def fetch_fdr_all(days: int = 500, progress_callback=None, progress_offset=0, progress_total=18) -> pd.DataFrame:
     start_dt = (datetime.now() - timedelta(days=max(days * 2 + 200, 400))).strftime("%Y-%m-%d")
     frames = []
-    for code, sym in FDR_TARGETS:
-        t0 = time.perf_counter()
+    for offset, (code, sym) in enumerate(FDR_TARGETS, start=1):
+        if progress_callback:
+            progress_callback(progress_offset + offset, progress_total, code)
         try:
             hist = fdr.DataReader(sym, start_dt)
             if hist is None or hist.empty:
@@ -133,12 +134,10 @@ def fetch_fdr_all(days: int = 500) -> pd.DataFrame:
                 pd.DataFrame({"date": hist[dt_col], "close": hist[val_col]}),
                 days,
             )
-            if df.empty:
-                continue
-            frames.append(df)
-            print(f"✓ FDR {code} ({len(df)}행, {time.perf_counter() - t0:.2f}s)", flush=True)
-        except Exception as e:
-            print(f"[WARN] FDR {code}({sym}) 실패: {e}", flush=True)
+            if not df.empty:
+                frames.append(df)
+        except Exception:
+            pass
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=MACRO_COLS)
 
 
@@ -167,45 +166,52 @@ def fetch_yahoo_all(days: int = 500) -> pd.DataFrame:
             if df.empty:
                 continue
             frames.append(df)
-            print(f"✓ YF {code} ({len(df)}행, {time.perf_counter() - t0:.2f}s)", flush=True)
+            pass
         except Exception as e:
-            print(f"[WARN] YF {code}({sym}) 실패: {e}", flush=True)
+            pass
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=MACRO_COLS)
 
 
-def fetch_bis_policy_rates(days: int = 500) -> pd.DataFrame:
-    t0 = time.perf_counter()
+def fetch_bis_policy_rates(days: int = 500, progress_callback=None, progress_offset=9, progress_total=18) -> pd.DataFrame:
     end_dt = datetime.now().date()
     start_dt = end_dt - timedelta(days=max(int(days) - 1, 1))
-    r = requests.get(
-        BIS_CBPOL_URL,
-        params={"startPeriod": start_dt.strftime("%Y-%m-%d"), "format": "csvfile"},
-        timeout=60,
-    )
-    r.raise_for_status()
-    raw = pd.read_csv(StringIO(r.text))
-    raw = raw[raw["REF_AREA"].isin(BIS_RATE_CODES.keys()) & (raw["FREQ"] == "D")].copy()
-    if raw.empty:
-        return pd.DataFrame(columns=MACRO_COLS)
-    raw["dt"] = pd.to_datetime(raw["TIME_PERIOD"], errors="coerce")
-    raw["val"] = pd.to_numeric(raw["OBS_VALUE"], errors="coerce")
-    piv = (
-        raw.dropna(subset=["dt", "val"])
-        .pivot_table(index="dt", columns="REF_AREA", values="val", aggfunc="last")
-        .reindex(pd.date_range(start_dt, end_dt, freq="D"))
-        .ffill()
-    )
+    try:
+        r = requests.get(
+            BIS_CBPOL_URL,
+            params={"startPeriod": start_dt.strftime("%Y-%m-%d"), "format": "csvfile"},
+            timeout=60,
+        )
+        r.raise_for_status()
+        raw = pd.read_csv(StringIO(r.text))
+        raw = raw[raw["REF_AREA"].isin(BIS_RATE_CODES.keys()) & (raw["FREQ"] == "D")].copy()
+        if raw.empty:
+            piv = pd.DataFrame()
+        else:
+            raw["dt"] = pd.to_datetime(raw["TIME_PERIOD"], errors="coerce")
+            raw["val"] = pd.to_numeric(raw["OBS_VALUE"], errors="coerce")
+            piv = (
+                raw.dropna(subset=["dt", "val"])
+                .pivot_table(index="dt", columns="REF_AREA", values="val", aggfunc="last")
+                .reindex(pd.date_range(start_dt, end_dt, freq="D"))
+                .ffill()
+            )
+    except Exception:
+        piv = pd.DataFrame()
+
+    names = {"KR": "한국 기준금리", "US": "미국 기준금리", "JP": "일본 기준금리"}
     frames = []
-    for area, code in BIS_RATE_CODES.items():
+    for offset, (area, code) in enumerate(BIS_RATE_CODES.items(), start=1):
+        if progress_callback:
+            progress_callback(progress_offset + offset, progress_total, names[area])
         if area not in piv.columns:
             continue
-        s = piv[area].dropna()
-        if s.empty:
-            continue
-        frames.append(pd.DataFrame({"code": code, "date": s.index.strftime("%Y-%m-%d"), "close": s.values}))
-        print(f"✓ BIS {code} ({len(s)}행)", flush=True)
-    if frames:
-        print(f"✓ BIS 완료 ({time.perf_counter() - t0:.2f}s)", flush=True)
+        series = piv[area].dropna()
+        if not series.empty:
+            frames.append(pd.DataFrame({
+                "code": code,
+                "date": series.index.strftime("%Y-%m-%d"),
+                "close": series.values,
+            }))
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=MACRO_COLS)
 
 
@@ -269,7 +275,7 @@ def fetch_btc(days: int = 500) -> pd.DataFrame:
         if not df.empty:
             return df
     except Exception as e:
-        print(f"[WARN] BTC Binance 실패, Coinbase 폴백: {e}", flush=True)
+        pass
 
     end = datetime.now(timezone.utc)
     rows = []
@@ -385,7 +391,7 @@ def _fetch_ecos_m2_monthly_cached(today: pd.Timestamp, start: pd.Timestamp) -> p
             if "StatisticSearch" not in data:
                 code = (data.get("RESULT") or {}).get("CODE", "")
                 if code != "INFO-200":
-                    print(f"[WARN] ECOS M2 {ym}: {data}", flush=True)
+                    pass
                 continue
             for row in data["StatisticSearch"].get("row", []):
                 val = _to_number_scalar(row.get("DATA_VALUE"))
@@ -396,7 +402,7 @@ def _fetch_ecos_m2_monthly_cached(today: pd.Timestamp, start: pd.Timestamp) -> p
                     "M2": val / 1000,
                 })
         except Exception as e:
-            print(f"[WARN] ECOS M2 {ym} 실패: {e}", flush=True)
+            pass
         time.sleep(0.2)
 
     if not results:
@@ -460,7 +466,7 @@ def _get_bok_schedule_safe(m2: pd.DataFrame, start: pd.Timestamp, today: pd.Time
             if rows:
                 parts.append(pd.DataFrame(rows))
         except Exception as e:
-            print(f"[WARN] BOK 공표일정 {year}년 실패: {e}", flush=True)
+            pass
 
     if parts:
         sched = (
@@ -531,41 +537,50 @@ def fetch_kr_m2_daily(days: int = 500) -> pd.DataFrame:
     return _normalize_macro_df("KR_M2", merged, days)
 
 
-def fetch_extended_6_all(days: int = 500) -> pd.DataFrame:
+def fetch_extended_6_all(days: int = 500, progress_callback=None, progress_offset=12, progress_total=18) -> pd.DataFrame:
     collectors = (
-        ("KR_DEPOSIT", lambda: _fetch_kofia_series("KR_DEPOSIT", "STATSCU0100000060", days)),
-        ("KR_MARGIN", lambda: _fetch_kofia_series("KR_MARGIN", "STATSCU0100000070", days)),
-        ("KR_M2", lambda: fetch_kr_m2_daily(days)),
+        ("투자자예탁금", lambda: _fetch_kofia_series("KR_DEPOSIT", "STATSCU0100000060", days)),
+        ("신용융자", lambda: _fetch_kofia_series("KR_MARGIN", "STATSCU0100000070", days)),
+        ("M2", lambda: fetch_kr_m2_daily(days)),
         ("VKOSPI", lambda: fetch_vkospi_proxy(days)),
-        ("BTC", lambda: fetch_btc(days)),
-        ("KR_RE", lambda: fetch_kr_re(days)),
+        ("비트코인", lambda: fetch_btc(days)),
+        ("부동산", lambda: fetch_kr_re(days)),
     )
     frames = []
-    for code, fn in collectors:
-        t0 = time.perf_counter()
+    for offset, (name, fn) in enumerate(collectors, start=1):
+        if progress_callback:
+            progress_callback(progress_offset + offset, progress_total, name)
         try:
             df = fn()
-            if df is None or df.empty:
-                print(f"[WARN] EXT {code} 빈 결과 ({time.perf_counter() - t0:.2f}s)", flush=True)
-                continue
-            frames.append(df[MACRO_COLS])
-            print(f"✓ EXT {code} ({len(df)}행, {time.perf_counter() - t0:.2f}s)", flush=True)
-        except Exception as e:
-            print(f"[WARN] EXT {code} 실패(스킵, {time.perf_counter() - t0:.2f}s): {e}", flush=True)
+            if df is not None and not df.empty:
+                frames.append(df[MACRO_COLS])
+        except Exception:
+            pass
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=MACRO_COLS)
 
 
-def collect_macro(days: int = 500, save_db: bool = True) -> pd.DataFrame:
-    
-    parts = [fetch_fdr_all(days), fetch_yahoo_all(days), fetch_extended_6_all(days)]
+def collect_macro(days: int = 500, save_db: bool = True, progress_callback=None) -> pd.DataFrame:
+    total = len(FDR_TARGETS) + len(BIS_RATE_CODES) + 6
+    parts = [fetch_fdr_all(days, progress_callback, 0, total)]
 
-    t0 = time.perf_counter()
     try:
-        df_bis = fetch_bis_policy_rates(days)
+        df_bis = fetch_bis_policy_rates(
+            days,
+            progress_callback,
+            len(FDR_TARGETS),
+            total,
+        )
         if df_bis is not None and not df_bis.empty:
             parts.append(df_bis)
-    except Exception as e:
-        print(f"[WARN] BIS 수집 실패(스킵, {time.perf_counter() - t0:.2f}s): {e}", flush=True)
+    except Exception:
+        pass
+
+    parts.append(fetch_extended_6_all(
+        days,
+        progress_callback,
+        len(FDR_TARGETS) + len(BIS_RATE_CODES),
+        total,
+    ))
 
     parts = [df for df in parts if df is not None and not df.empty]
     if not parts:
@@ -585,13 +600,11 @@ def collect_macro(days: int = 500, save_db: bool = True) -> pd.DataFrame:
         if callable(create_fn):
             create_fn(verbose=False)
         if callable(insert_fn):
-            t0 = time.perf_counter()
-            ok = insert_fn(out, verbose=False)
-            print(f"✓ DB tb_macro ({ok}, {len(out)}행, {time.perf_counter() - t0:.2f}s)", flush=True)
+            insert_fn(out, verbose=False)
     return out
 
 
 if __name__ == "__main__":
     t0 = time.perf_counter()
     df_all = collect_macro(days=500, save_db=True)
-    print(f"✓ 전체 완료: {len(df_all)}행 ({time.perf_counter() - t0:.2f}s)", flush=True)
+    pass

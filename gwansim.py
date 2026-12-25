@@ -71,9 +71,10 @@ def get_kospi_stocks() -> list[dict]:
         return []
 
 
+
+
 def get_gwansim_groups() -> list[dict]:
     """관심그룹 목록 조회"""
-    db.create_tb_gwansim()
     rows = db.select_tb_gwansim_group()
     return [
         {
@@ -83,7 +84,6 @@ def get_gwansim_groups() -> list[dict]:
         }
         for r in rows
     ]
-
 
 def get_gwansim_stocks(group_id: int) -> list[dict]:
     """특정 관심그룹의 종목 목록 조회 및 화면 표시용 가공"""

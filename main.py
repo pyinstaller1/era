@@ -1,10 +1,18 @@
 from pathlib import Path
 import os
+import sys
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from router import router
 
 BASE_DIR = Path(__file__).resolve().parent
+
+# 실행 위치와 관계없이 이 main.py와 같은 폴더의 모듈을 우선 사용
+base_dir_text = str(BASE_DIR)
+if base_dir_text not in sys.path:
+    sys.path.insert(0, base_dir_text)
+
+from router import router
 
 app = FastAPI(title="Stock System")
 
