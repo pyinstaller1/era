@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>MACD 백테스트</title>
+
+    <script src="/static/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" href="/static/pretendard/pretendard-subset.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: #f8fafc;
+            font-family: 'Pretendard', sans-serif;
+            color: #111827;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .dashboard-layout {
+            display: flex;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        .west-side {
+            width: 72%;
+            flex: 0 1 72%;
+            min-width: 0;
+            flex-shrink: 1;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            border-right: 2px solid #e2e8f0;
+            background: #f8fafc;
+        }
+
+        .back-search-bar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 24px;
+            background: #fff;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .back-search-bar label {
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        .back-search-bar input,
+        .back-search-bar button {
+            height: 34px;
+            border: 1px solid #cbd5e1;
+            border-radius: 5px;
+            padding: 0 10px;
+            font-size: 14px;
+        }
+
+        .back-search-bar button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .back-search-bar button.sql-button {
+            background: #475569;
+        }
+
+        .back-search-bar button.sql-button:hover {
+            background: #334155;
+        }
+
+        .sql-button-group {
+            display: flex;
+            align-items: center;
+            gap: 1px;
+        }
+
+        .back-summary {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            padding: 10px 24px;
+            background: #f1f5f9;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        .back-summary span {
+            color: #2563eb;
+        }
+
+        .west-scroll-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 24px;
+        }
+
+        .back-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .back-card {
+            background: #fff;
+            border: 1px solid #dbe2ea;
+            border-radius: 7px;
+            overflow: hidden;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .back-card:hover {
+            border-color: #2563eb;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.08);
+        }
+
+        .back-card.profit-card { border: 2px solid #ef4444; background: #fff1f2; }
+        .back-card.loss-card { border: 2px solid #2563eb; background: #eff6ff; }
+        .back-card.pending-card { border-left: 3px solid #94a3b8; }
+
+        /* 선택된 카드는 손익 상태 색상과 겹치지 않도록 노란색으로 구분 */
+        .back-card.active-target,
+        .back-card.profit-card.active-target,
+        .back-card.loss-card.active-target,
+        .back-card.pending-card.active-target {
+            border: 3px solid #d97706;
+            background: #fef3c7;
+            box-shadow: inset 0 0 0 2px #fde68a, 0 0 0 2px rgba(217, 119, 6, 0.18);
+        }
+
+        .back-card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 6px 7px;
+            gap: 6px;
+            border-bottom: 0;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .back-card-price {
+            color: #2563eb;
+            font-size: 12px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .back-card-result {
+            margin-left: 4px;
+            font-weight: 800;
+        }
+        .back-card-result.profit { color: #dc2626; }
+        .back-card-result.loss { color: #2563eb; }
+        .back-card-result.pending { color: #64748b; }
+
+        .loading-text {
+            grid-column: span 4;
+            padding: 40px;
+            text-align: center;
+            font-size: 16px;
+            font-weight: 700;
+            color: #475569;
+        }
+
+        .back-chart-title {
+            margin: 15px 0 5px;
+            font-size: 14px;
+            font-weight: 700;
+            color: #334155;
+        }
+
+        .back-chart {
+            width: 100%;
+            height: 220px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+        }
+
+        .back-detail-info {
+            display: flex;
+            gap: 15px;
+            margin: 8px 0;
+            font-size: 13px;
+            color: #475569;
+        }
+
+        .back-detail-info strong {
+            color: #111827;
+        }
+
+        .back-empty {
+            padding: 50px 20px;
+            text-align: center;
+            color: #94a3b8;
+            font-size: 16px;
+        }
+
+        .back-error {
+            color: #dc2626;
+        }
+    </style>
+</head>
+
+<body>
+
+{% set strategy_title = "MACD 백테스트" %}
+{% set st_id = "st_macd" %}
+{% set mode = "buy" %}
+
+<div class="dashboard-layout">
+
+    <div class="west-side">
+
+        {% include "strategy/st_top.html" %}
+
+        <!-- 기준일 검색 -->
+        <div class="back-search-bar">
+            <label for="base-date">백테스트 기준일</label>
+            <input type="date" id="base-date">
+            <button type="button" onclick="loadData(currentMode)">
+                백테스트 검색
+            </button>
+            <div class="sql-button-group">
+                <button type="button" class="sql-button" onclick="openScreenSql()">
+                    화면 SQL
+                </button>
+                <button type="button" class="sql-button final-sql-button" onclick="openBacktestSql()">
+                    백테스트 SQL
+                </button>
+            </div>
+        </div>
+
+        <!-- 백테스트 결과 요약 -->
+        <div class="back-summary">
+            <div>기준일: <span id="summary-date">-</span></div>
+            <div>검색 종목: <span id="summary-count">0</span>개</div>
+            <div>익절: <span id="profit-count">0</span>개</div>
+            <div>손절: <span id="loss-count">0</span>개</div>
+        </div>
+
+        <div class="west-scroll-body" id="west-scroll-container">
+            <div class="back-grid" id="st-grid">
+                <div class="loading-text">
+                    기준일을 선택하고 백테스트 검색을 눌러주세요.
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    {% include "back/back_east.html" %}
+
+</div>
+
+<script>
+    const STRATEGY_SLUG = "macd";
+
+    let currentMode = "buy";
+    let selectedCode = "";
+    let selectedName = "";
+
+    let list_data = [];
+    let currentBaseDate = "";
+
+    let detailCharts = [];
+
+    document.addEventListener("DOMContentLoaded", function () {
+
+        const today = new Date();
+        const yyyy = today.getFullYear();
+        const mm = String(today.getMonth() + 1).padStart(2, "0");
+        const dd = String(today.getDate()).padStart(2, "0");
+
+        document.getElementById("base-date").value =
+            `${yyyy}-${mm}-${dd}`;
+
+        document.getElementById("base-date").addEventListener("change", function () {
+            // 날짜 변경 시 검색 버튼으로 다시 조회
+        });
+
+        const checkAll = document.getElementById("check-all-stocks");
+
+        if (checkAll) {
+            checkAll.addEventListener("change", function () {
+                document.querySelectorAll(".stock-item-checkbox")
+                    .forEach(cb => cb.checked = this.checked);
+            });
+        }
+
+    });
+
+
+    // ============================================================
+    // 백테스트 SQL 생성 및 골든 화면 전달
+    // 현재 선택 모드만 실행 SQL로 두고 나머지 두 모드는 주석 처리
+    // ============================================================
+
+    function buildBacktestModeSql(mode, baseDate) {
+
+        const conditions = {
+            buy: {
+                cond: "prev_macd <= prev_macd9 AND curr_macd > curr_macd9",
+                dayCond: `NOT EXISTS (
+                    SELECT 1
+                    FROM ranked r1
+                    JOIN ranked r2
+                      ON r1.code = r2.code
+                     AND r2.rn = r1.rn + 1
+                    WHERE r1.code = p.code
+                      AND r1.rn <= 10
+                      AND r1.macd < r1.macd9
+                      AND r2.macd >= r2.macd9
+                )`
+            },
+            sell: {
+                cond: "prev_macd >= prev_macd9 AND curr_macd < curr_macd9",
+                dayCond: `NOT EXISTS (
+                    SELECT 1
+                    FROM ranked r1
+                    JOIN ranked r2
+                      ON r1.code = r2.code
+                     AND r2.rn = r1.rn + 1
+                    WHERE r1.code = p.code
+                      AND r1.rn <= 10
+                      AND r1.macd >= r1.macd9
+                      AND r2.macd < r2.macd9
+                )`
+            },
+            etc: {
+                cond: `NOT (
+                    (prev_macd <= prev_macd9 AND curr_macd > curr_macd9)
+                    OR
+                    (prev_macd >= prev_macd9 AND curr_macd < curr_macd9)
+                )`,
+                dayCond: "TRUE"
+            }
+        };
+
+        const selected = conditions[mode] || conditions.buy;
+
+        return `WITH ranked AS (
+    SELECT
+        LPAD(CAST(i.code AS TEXT), 6, '0') AS code,
+        i.date,
+        i.close,
+        i.macd,
+        i.macd9,
+        ROW_NUMBER() OVER (
+            PARTITION BY i.code
+            ORDER BY i.date DESC
+        ) AS rn
+    FROM tb_ilbong i
+    WHERE i.date <= TO_DATE('${baseDate}', 'YYYYMMDD')
+      AND i.macd IS NOT NULL
+      AND i.macd9 IS NOT NULL
+),
+pivoted AS (
+    SELECT
+        code,
+        MAX(CASE WHEN rn = 1 THEN macd END) AS curr_macd,
+        MAX(CASE WHEN rn = 1 THEN macd9 END) AS curr_macd9,
+        MAX(CASE WHEN rn = 2 THEN macd END) AS prev_macd,
+        MAX(CASE WHEN rn = 2 THEN macd9 END) AS prev_macd9,
+        MAX(CASE WHEN rn = 1 THEN close END) AS close
+    FROM ranked
+    WHERE rn <= 2
+    GROUP BY code
+)
+SELECT
+    p.code,
+    COALESCE(k."종목명", p.code) AS name,
+    p.close,
+    p.curr_macd,
+    p.curr_macd9,
+    p.prev_macd,
+    p.prev_macd9,
+    entry.open AS entry_price,
+    entry.date AS entry_date,
+    hit.date AS hit_date,
+    CASE
+        WHEN hit.date IS NULL THEN NULL
+        WHEN '${mode}' = 'sell' AND hit.high >= entry.open * 1.05
+            THEN GREATEST(hit.open, entry.open * 1.05)
+        WHEN '${mode}' = 'sell' AND hit.low <= entry.open * 0.95
+            THEN LEAST(hit.open, entry.open * 0.95)
+        WHEN '${mode}' <> 'sell' AND hit.low <= entry.open * 0.95
+            THEN LEAST(hit.open, entry.open * 0.95)
+        WHEN '${mode}' <> 'sell' AND hit.high >= entry.open * 1.05
+            THEN GREATEST(hit.open, entry.open * 1.05)
+        ELSE NULL
+    END AS exit_price,
+    CASE
+        WHEN hit.date IS NULL OR entry.open IS NULL THEN NULL
+        WHEN '${mode}' = 'sell' AND hit.high >= entry.open * 1.05
+            THEN (GREATEST(hit.open, entry.open * 1.05) / entry.open - 1) * 100
+        WHEN '${mode}' = 'sell' AND hit.low <= entry.open * 0.95
+            THEN (1 - LEAST(hit.open, entry.open * 0.95) / entry.open) * 100
+        WHEN '${mode}' <> 'sell' AND hit.low <= entry.open * 0.95
+            THEN (LEAST(hit.open, entry.open * 0.95) / entry.open - 1) * 100
+        WHEN '${mode}' <> 'sell' AND hit.high >= entry.open * 1.05
+            THEN (GREATEST(hit.open, entry.open * 1.05) / entry.open - 1) * 100
+        ELSE NULL
+    END AS return_pct,
+    CASE
+        WHEN entry.date IS NULL THEN 'pending'
+        WHEN hit.date IS NULL THEN 'pending'
+        WHEN '${mode}' = 'sell' AND hit.high >= entry.open * 1.05 THEN 'loss'
+        WHEN '${mode}' = 'sell' AND hit.low <= entry.open * 0.95 THEN 'profit'
+        WHEN '${mode}' <> 'sell' AND hit.low <= entry.open * 0.95 THEN 'loss'
+        WHEN '${mode}' <> 'sell' AND hit.high >= entry.open * 1.05 THEN 'profit'
+        ELSE 'pending'
+    END AS trade_result
+FROM pivoted p
+LEFT JOIN tb_kospi k
+  ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = p.code
+LEFT JOIN LATERAL (
+    SELECT i.date, i.open
+    FROM tb_ilbong i
+    WHERE LPAD(CAST(i.code AS TEXT), 6, '0') = p.code
+      AND i.date > TO_DATE('${baseDate}', 'YYYYMMDD')
+      AND i.open IS NOT NULL
+    ORDER BY i.date ASC
+    LIMIT 1
+) entry ON TRUE
+LEFT JOIN LATERAL (
+    SELECT i.date, i.open, i.high, i.low
+    FROM tb_ilbong i
+    WHERE LPAD(CAST(i.code AS TEXT), 6, '0') = p.code
+      AND entry.date IS NOT NULL
+      AND i.date > entry.date
+      AND i.high IS NOT NULL
+      AND i.low IS NOT NULL
+      AND (
+            i.high >= entry.open * 1.05
+         OR i.low <= entry.open * 0.95
+      )
+    ORDER BY i.date ASC
+    LIMIT 1
+) hit ON TRUE
+WHERE p.prev_macd IS NOT NULL
+  AND p.curr_macd IS NOT NULL
+  AND (${selected.cond})
+  AND (${selected.dayCond})
+ORDER BY COALESCE(k."순위", 999999), p.code;`;
+    }
+
+    function openScreenSql() {
+
+        const dateValue = document.getElementById("base-date").value;
+        if (!dateValue) {
+            alert("백테스트 기준일을 선택하세요.");
+            return;
+        }
+
+        const baseDate = dateValue.replaceAll("-", "");
+        const mode = ["buy", "sell", "etc"].includes(currentMode)
+            ? currentMode
+            : "buy";
+
+        const modeNames = { buy: "매수", sell: "매도", etc: "나머지" };
+        const modes = ["buy", "sell", "etc"];
+
+        const sqlText = modes.map(item => {
+            const query = buildBacktestModeSql(item, baseDate);
+            if (item === mode) {
+                return `-- [실행] ${modeNames[item]} 조건\n${query}`;
+            }
+            return `/* [주석] ${modeNames[item]} 조건\n${query}\n*/`;
+        }).join("\n\n");
+
+        sessionStorage.setItem("golden_incoming_sql", sqlText);
+        sessionStorage.setItem("golden_incoming_key", `MACD 화면 SQL ${modeNames[mode]}`);
+        location.href = "/golden";
+    }
+
+
+    // ============================================================
+    // 확정 백테스트 SQL - 30일 / 300일 미매도 집계
+    // ============================================================
+
+    function openBacktestSql() {
+
+        const sqlText = `WITH params AS (
+    SELECT
+        DATE '2026-07-01' AS start_date,       -- 거래 기간(시작)
+        DATE '2026-07-31' AS end_date,         -- 거래 기간(종료)
+        100000::NUMERIC AS invest_amount,      -- 1종목당 투자금
+        5.0::NUMERIC AS take_profit_pct,       -- 익절률 설정 (%)
+        -5.0::NUMERIC AS stop_loss_pct,        -- 손절률 설정 (%)
+        'buy'::TEXT AS mode                    -- 라디오 매수(buy), 매도(sell), 나머지(etc)
+),
+
+macd_data AS (
+    SELECT
+        LPAD(CAST(i.code AS TEXT), 6, '0') AS code,
+        i.date,
+        i.close,
+        i.macd,
+        i.macd9,
+
+        LAG(i.macd) OVER (
+            PARTITION BY i.code ORDER BY i.date
+        ) AS prev_macd,
+
+        LAG(i.macd9) OVER (
+            PARTITION BY i.code ORDER BY i.date
+        ) AS prev_macd9
+
+    FROM tb_ilbong i
+    CROSS JOIN params x
+    WHERE i.date <= x.end_date
+      AND i.macd IS NOT NULL
+      AND i.macd9 IS NOT NULL
+),
+
+signals AS (
+    SELECT
+        m.code,
+        m.date AS signal_date,
+        m.close,
+        m.macd,
+        m.macd9,
+        m.prev_macd,
+        m.prev_macd9
+    FROM macd_data m
+    CROSS JOIN params x
+
+    WHERE m.date BETWEEN x.start_date AND x.end_date
+      AND m.prev_macd IS NOT NULL
+
+      AND (
+            (
+                x.mode = 'buy'
+                AND m.prev_macd <= m.prev_macd9
+                AND m.macd > m.macd9
+            )
+            OR
+            (
+                x.mode = 'sell'
+                AND m.prev_macd >= m.prev_macd9
+                AND m.macd < m.macd9
+            )
+            OR
+            (
+                x.mode = 'etc'
+                AND NOT (
+                    (m.prev_macd <= m.prev_macd9 AND m.macd > m.macd9)
+                    OR
+                    (m.prev_macd >= m.prev_macd9 AND m.macd < m.macd9)
+                )
+            )
+      )
+
+      AND (
+            x.mode = 'etc'
+            OR NOT EXISTS (
+                SELECT 1
+                FROM (
+                    SELECT
+                        d.macd,
+                        d.macd9,
+                        LAG(d.macd) OVER (ORDER BY d.date ASC) AS prev_macd,
+                        LAG(d.macd9) OVER (ORDER BY d.date ASC) AS prev_macd9
+                    FROM (
+                        SELECT date, macd, macd9
+                        FROM tb_ilbong
+                        WHERE LPAD(CAST(code AS TEXT), 6, '0') = m.code
+                          AND date <= m.date
+                          AND macd IS NOT NULL
+                          AND macd9 IS NOT NULL
+                        ORDER BY date DESC
+                        LIMIT 10
+                    ) d
+                ) r
+                WHERE
+                    (
+                        x.mode = 'buy'
+                        AND r.macd < r.macd9
+                        AND r.prev_macd >= r.prev_macd9
+                    )
+                    OR
+                    (
+                        x.mode = 'sell'
+                        AND r.macd >= r.macd9
+                        AND r.prev_macd < r.prev_macd9
+                    )
+            )
+      )
+),
+
+trades AS (
+    SELECT
+        s.code,
+        COALESCE(k."종목명", s.code) AS name,
+
+        entry.date AS entry_date,
+        entry.open AS entry_price,
+        hit.date AS hit_date,
+
+        (
+            SELECT COUNT(*)
+            FROM tb_ilbong i
+            WHERE LPAD(CAST(i.code AS TEXT), 6, '0') = s.code
+              AND i.date > entry.date
+        ) AS trading_days,
+
+        CASE
+            WHEN hit.date IS NULL THEN NULL
+
+            WHEN x.mode = 'sell'
+             AND hit.high >= entry.open * (1 + ABS(x.stop_loss_pct) / 100)
+                THEN GREATEST(
+                    hit.open,
+                    entry.open * (1 + ABS(x.stop_loss_pct) / 100)
+                )
+
+            WHEN x.mode = 'sell'
+             AND hit.low <= entry.open * (1 - x.take_profit_pct / 100)
+                THEN LEAST(
+                    hit.open,
+                    entry.open * (1 - x.take_profit_pct / 100)
+                )
+
+            WHEN x.mode <> 'sell'
+             AND hit.low <= entry.open * (1 + x.stop_loss_pct / 100)
+                THEN LEAST(
+                    hit.open,
+                    entry.open * (1 + x.stop_loss_pct / 100)
+                )
+
+            WHEN x.mode <> 'sell'
+             AND hit.high >= entry.open * (1 + x.take_profit_pct / 100)
+                THEN GREATEST(
+                    hit.open,
+                    entry.open * (1 + x.take_profit_pct / 100)
+                )
+        END AS exit_price,
+
+        CASE
+            WHEN hit.date IS NULL OR entry.open IS NULL THEN NULL
+
+            WHEN x.mode = 'sell'
+             AND hit.high >= entry.open * (1 + ABS(x.stop_loss_pct) / 100)
+                THEN (
+                    1 - GREATEST(
+                        hit.open,
+                        entry.open * (1 + ABS(x.stop_loss_pct) / 100)
+                    ) / entry.open
+                ) * 100
+
+            WHEN x.mode = 'sell'
+             AND hit.low <= entry.open * (1 - x.take_profit_pct / 100)
+                THEN (
+                    1 - LEAST(
+                        hit.open,
+                        entry.open * (1 - x.take_profit_pct / 100)
+                    ) / entry.open
+                ) * 100
+
+            WHEN x.mode <> 'sell'
+             AND hit.low <= entry.open * (1 + x.stop_loss_pct / 100)
+                THEN (
+                    LEAST(
+                        hit.open,
+                        entry.open * (1 + x.stop_loss_pct / 100)
+                    ) / entry.open - 1
+                ) * 100
+
+            WHEN x.mode <> 'sell'
+             AND hit.high >= entry.open * (1 + x.take_profit_pct / 100)
+                THEN (
+                    GREATEST(
+                        hit.open,
+                        entry.open * (1 + x.take_profit_pct / 100)
+                    ) / entry.open - 1
+                ) * 100
+        END AS return_pct,
+
+        CASE
+            WHEN entry.date IS NULL THEN 'pending'
+            WHEN hit.date IS NULL THEN 'pending'
+
+            WHEN x.mode = 'sell'
+             AND hit.high >= entry.open * (1 + ABS(x.stop_loss_pct) / 100)
+                THEN 'loss'
+
+            WHEN x.mode = 'sell'
+             AND hit.low <= entry.open * (1 - x.take_profit_pct / 100)
+                THEN 'profit'
+
+            WHEN x.mode <> 'sell'
+             AND hit.low <= entry.open * (1 + x.stop_loss_pct / 100)
+                THEN 'loss'
+
+            WHEN x.mode <> 'sell'
+             AND hit.high >= entry.open * (1 + x.take_profit_pct / 100)
+                THEN 'profit'
+
+            ELSE 'pending'
+        END AS trade_result
+
+    FROM signals s
+    CROSS JOIN params x
+
+    LEFT JOIN tb_kospi k
+      ON LPAD(CAST(k."코드" AS TEXT), 6, '0') = s.code
+
+    LEFT JOIN LATERAL (
+        SELECT i.date, i.open
+        FROM tb_ilbong i
+        WHERE LPAD(CAST(i.code AS TEXT), 6, '0') = s.code
+          AND i.date > s.signal_date
+          AND i.open IS NOT NULL
+        ORDER BY i.date ASC
+        LIMIT 1
+    ) entry ON TRUE
+
+    LEFT JOIN LATERAL (
+        SELECT i.date, i.open, i.high, i.low
+        FROM tb_ilbong i
+        WHERE LPAD(CAST(i.code AS TEXT), 6, '0') = s.code
+          AND entry.date IS NOT NULL
+          AND i.date > entry.date
+          AND i.high IS NOT NULL
+          AND i.low IS NOT NULL
+
+          AND (
+                (
+                    x.mode <> 'sell'
+                    AND i.high >= entry.open * (1 + x.take_profit_pct / 100)
+                )
+                OR
+                (
+                    x.mode <> 'sell'
+                    AND i.low <= entry.open * (1 + x.stop_loss_pct / 100)
+                )
+                OR
+                (
+                    x.mode = 'sell'
+                    AND i.high >= entry.open * (1 + ABS(x.stop_loss_pct) / 100)
+                )
+                OR
+                (
+                    x.mode = 'sell'
+                    AND i.low <= entry.open * (1 - x.take_profit_pct / 100)
+                )
+          )
+
+        ORDER BY i.date ASC
+        LIMIT 1
+    ) hit ON TRUE
+),
+
+daily AS (
+    SELECT
+        t.entry_date,
+
+        COUNT(*) FILTER (
+            WHERE t.trade_result = 'loss'
+        ) AS loss_count,
+
+        COUNT(*) FILTER (
+            WHERE t.trade_result = 'profit'
+        ) AS profit_count,
+
+        COUNT(*) FILTER (
+            WHERE t.trade_result = 'pending'
+        ) AS unsold_count,
+
+        COUNT(*) FILTER (
+            WHERE t.trade_result = 'pending'
+              AND t.trading_days >= 300
+        ) AS unsold_300_count,
+
+        SUM(
+            CASE
+                WHEN t.trade_result IN ('loss', 'profit')
+                THEN x.invest_amount * t.return_pct / 100
+                ELSE 0
+            END
+        ) AS total_profit,
+
+        AVG(t.return_pct) FILTER (
+            WHERE t.trade_result IN ('loss', 'profit')
+        ) AS actual_total_pct
+
+    FROM trades t
+    CROSS JOIN params x
+    WHERE t.entry_date IS NOT NULL
+    GROUP BY t.entry_date
+),
+
+result AS (
+    SELECT
+        '총계' AS 진입일,
+        SUM(loss_count) AS 손절종목수,
+        SUM(profit_count) AS 익절종목수,
+        SUM(unsold_count) AS "30일내미매도",
+        SUM(unsold_300_count) AS "300일내미매도",
+        ROUND(SUM(total_profit), 0) AS 종목당십만원,
+
+        TO_CHAR(x.stop_loss_pct, 'FM999990.0') AS 설정손절률,
+        TO_CHAR(x.take_profit_pct, 'FM999990.0') AS 설정익절률,
+
+        TO_CHAR(
+            ROUND(
+                SUM(actual_total_pct * (loss_count + profit_count))
+                / NULLIF(SUM(loss_count + profit_count), 0),
+                1
+            ),
+            'FM999990.0'
+        ) AS 실제익절률,
+
+        0 AS sort_order,
+        NULL::DATE AS sort_date
+
+    FROM daily
+    CROSS JOIN params x
+    GROUP BY x.stop_loss_pct, x.take_profit_pct
+
+    UNION ALL
+
+    SELECT
+        TO_CHAR(entry_date, 'YYYY-MM-DD') AS 진입일,
+        loss_count AS 손절종목수,
+        profit_count AS 익절종목수,
+        unsold_count AS "30일내미매도",
+        unsold_300_count AS "300일내미매도",
+        ROUND(total_profit, 0) AS 종목당십만원,
+
+        TO_CHAR(x.stop_loss_pct, 'FM999990.0') AS 설정손절률,
+        TO_CHAR(x.take_profit_pct, 'FM999990.0') AS 설정익절률,
+
+        TO_CHAR(
+            ROUND(actual_total_pct::NUMERIC, 1),
+            'FM999990.0'
+        ) AS 실제익절률,
+
+        1 AS sort_order,
+        entry_date AS sort_date
+
+    FROM daily
+    CROSS JOIN params x
+)
+
+SELECT
+    진입일,
+    손절종목수,
+    익절종목수,
+    "30일내미매도",
+    "300일내미매도",
+    종목당십만원,
+    설정손절률,
+    설정익절률,
+    실제익절률
+FROM result
+ORDER BY sort_order, sort_date DESC;`;
+
+        sessionStorage.setItem("golden_incoming_sql", sqlText);
+        sessionStorage.setItem(
+            "golden_incoming_key",
+            "MACD 백테스트"
+        );
+        location.href = "/golden";
+    }
+
+
+    // ============================================================
+    // 백테스트 종목 검색
+    // ============================================================
+
+    async function loadData(mode) {
+
+        currentMode = mode;
+
+        const dateValue = document.getElementById("base-date").value;
+
+        if (!dateValue) {
+            alert("백테스트 기준일을 선택하세요.");
+            return;
+        }
+
+        const baseDate = dateValue.replaceAll("-", "");
+
+        currentBaseDate = baseDate;
+
+        const grid = document.getElementById("st-grid");
+
+        grid.innerHTML =
+            '<div class="loading-text">백테스트 종목을 검색하고 있습니다... 🔄</div>';
+
+        document.getElementById("summary-date").textContent = dateValue;
+        document.getElementById("summary-count").textContent = "0";
+        document.getElementById("profit-count").textContent = "0";
+        document.getElementById("loss-count").textContent = "0";
+
+        clearDetail();
+
+        try {
+
+            const response = await fetch(
+                `/back_macd_data?base_date=${baseDate}&mode=${encodeURIComponent(mode)}`
+            );
+
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.detail || "백테스트 조회 실패");
+            }
+
+            const data = await response.json();
+
+            list_data = data.list_data || [];
+
+            document.getElementById("summary-count").textContent =
+                list_data.length.toLocaleString();
+
+            const profitCount = list_data.filter(item => item.trade_result === "profit").length;
+            const lossCount = list_data.filter(item => item.trade_result === "loss").length;
+            document.getElementById("profit-count").textContent = profitCount.toLocaleString();
+            document.getElementById("loss-count").textContent = lossCount.toLocaleString();
+
+            const countEl = document.getElementById("stock-count");
+
+            if (countEl) {
+                countEl.textContent =
+                    "종목 수: " + list_data.length.toLocaleString();
+            }
+
+            if (list_data.length === 0) {
+                grid.innerHTML =
+                    '<div class="loading-text">해당 기준일에 포착된 종목이 없습니다. 📭</div>';
+                return;
+            }
+
+            grid.innerHTML = list_data.map((item, index) => {
+
+                const code = String(item.code).padStart(6, "0");
+
+                return `
+                    <div class="back-card ${item.trade_result === "profit" ? "profit-card" : item.trade_result === "loss" ? "loss-card" : "pending-card"}"
+                         id="back-card-${code}"
+                         onclick="selectBackStock('${code}', '${escapeHtml(item.name)}')">
+
+                        <div class="back-card-head">
+                            <div>
+                                <input type="checkbox"
+                                       class="stock-item-checkbox"
+                                       data-code="${code}"
+                                       onclick="event.stopPropagation();">
+
+                                ${index + 1}. ${escapeHtml(item.name)}
+                            </div>
+
+                            <div class="back-card-price">
+                                ${item.entry_price == null ? "-" : formatNumber(item.entry_price) + "원"}
+                                ${item.exit_price == null ? " → 진행중" : " → " + formatNumber(item.exit_price) + "원"}
+                                ${item.return_pct == null ? "" : `<span class="back-card-result ${item.trade_result === "profit" ? "profit" : "loss"}">(${Number(item.return_pct).toFixed(2)}%)</span>`}
+                                <span class="back-card-result ${item.trade_result === "profit" ? "profit" : item.trade_result === "loss" ? "loss" : "pending"}">${item.trade_result === "profit" ? "익절" : item.trade_result === "loss" ? "손절" : "진행중"}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+            }).join("");
+
+        } catch (err) {
+
+            console.error(err);
+
+            grid.innerHTML = `
+                <div class="loading-text back-error">
+                    오류 발생: ${escapeHtml(err.message)}
+                </div>
+            `;
+        }
+    }
+
+
+    // ============================================================
+    // 종목 선택
+    // ============================================================
+
+    async function selectBackStock(code, name) {
+
+        // 이전 종목 차트를 제거한 뒤 새 종목 차트를 생성
+        detailCharts.forEach(chart => {
+            try { chart.remove(); } catch (e) {}
+        });
+        detailCharts = [];
+
+        selectedCode = code;
+        selectedName = name;
+
+        document.querySelectorAll(".back-card")
+            .forEach(el => el.classList.remove("active-target"));
+
+        const selectedCard = document.getElementById(`back-card-${code}`);
+
+        if (selectedCard) {
+            selectedCard.classList.add("active-target");
+        }
+
+        const panel = document.getElementById("east-analysis-panel");
+
+        panel.innerHTML = `
+            <div style="padding:25px;">
+                <h2 style="margin:0 0 10px;font-size:25px;">
+                    ${escapeHtml(name)}
+                    <span style="font-size:16px;color:#64748b;">
+                        (${code})
+                    </span>
+                </h2>
+
+                <div class="back-detail-info">
+                    <div>기준일: <strong>${formatDate(currentBaseDate)}</strong></div>
+                    <div>진입가: <strong id="back-entry-price">조회 중...</strong></div>
+                    <div>진입일: <strong id="back-entry-date">-</strong></div>
+                    <div>청산일: <strong id="back-hit-date">-</strong></div>
+                    <div>결과: <strong id="back-trade-result">-</strong></div>
+                </div>
+
+                <div class="back-chart-title">
+                    ① 기준일 당시 MACD (기준일 이전 150개)
+                </div>
+                <div id="back-chart-macd" class="back-chart"></div>
+
+                <div class="back-chart-title">
+                    ② 기준일 당시 일봉 (기준일 이전 150개)
+                </div>
+                <div id="back-chart-candle" class="back-chart"></div>
+
+                <div class="back-chart-title">
+                    ③ 현재 기준 MACD (참고용)
+                </div>
+                <div id="back-chart-current-macd" class="back-chart"></div>
+            </div>
+        `;
+
+        try {
+
+            const response = await fetch(
+                `/back_macd_detail?code=${code}&base_date=${currentBaseDate}&mode=${encodeURIComponent(currentMode)}`
+            );
+
+            if (!response.ok) {
+                throw new Error("종목 상세 데이터 조회 실패");
+            }
+
+            const data = await response.json();
+
+            const macdData = data.macd_data || [];
+            const ilbongData = data.ilbong_data || [];
+            const forwardData = data.forward_ilbong_data || [];
+            const tradeInfo = data.trade_info || {};
+            const entryDate = data.entry_date || tradeInfo.entry_date || null;
+            const hitDate = data.hit_date || tradeInfo.hit_date || null;
+            const entryPrice = tradeInfo.entry_price ?? null;
+            const tradeResult = String(tradeInfo.trade_result || "pending").toLowerCase();
+            const currentMacd = normalizeCurrentMacd(data.current_macd, code);
+
+            document.getElementById("back-entry-price").textContent =
+                entryPrice == null ? "-" : formatNumber(entryPrice) + "원";
+            document.getElementById("back-entry-date").textContent = formatDate(entryDate);
+            document.getElementById("back-hit-date").textContent = formatDate(hitDate);
+            document.getElementById("back-trade-result").textContent =
+                tradeResult === "profit" ? "익절" : tradeResult === "loss" ? "손절" : "진행중";
+
+            // 기준일 이전과 진입일 이후 일봉을 날짜 기준으로 합침
+            const candleMap = new Map();
+            [...ilbongData, ...forwardData].forEach(row => {
+                const time = normalizeDate(row.date);
+                if (time) candleMap.set(time, row);
+            });
+            const fullCandleData = Array.from(candleMap.values()).sort(
+                (a, b) => normalizeDate(a.date).localeCompare(normalizeDate(b.date))
+            );
+
+            const markers = [];
+            if (entryDate) markers.push({
+                time: normalizeDate(entryDate), position: "belowBar",
+                color: "#2563eb", shape: "arrowUp", text: "매수일"
+            });
+            if (hitDate) markers.push({
+                time: normalizeDate(hitDate), position: "aboveBar",
+                color: tradeResult === "profit" ? "#ef4444" : "#2563eb",
+                shape: "arrowDown", text: tradeResult === "profit" ? "익절일" : "손절일"
+            });
+
+            drawMacdChart("back-chart-macd", macdData);
+            drawCandleChart("back-chart-candle", fullCandleData, markers);
+            drawMacdChart("back-chart-current-macd", currentMacd, markers);
+
+            // ② 일봉과 ③ 현재 MACD의 날짜 범위를 양방향 동기화
+            // ① 기준일 당시 MACD 차트는 기존 동작을 유지
+            if (detailCharts.length >= 3) {
+                syncDetailTimeScales(detailCharts[1], detailCharts[2]);
+            }
+
+        } catch (err) {
+
+            console.error(err);
+
+            panel.innerHTML += `
+                <div class="back-error" style="padding:20px;">
+                    상세 데이터 조회 오류: ${escapeHtml(err.message)}
+                </div>
+            `;
+        }
+    }
+
+
+    // ============================================================
+    // MACD 차트
+    // ============================================================
+
+    function drawMacdChart(elementId, data, markers = []) {
+
+        const el = document.getElementById(elementId);
+
+        if (!el || !data || data.length === 0) {
+            if (el) {
+                el.innerHTML = "MACD 데이터가 없습니다.";
+            }
+            return;
+        }
+
+        const chart = LightweightCharts.createChart(el, {
+            width: el.clientWidth,
+            height: 220,
+
+            layout: {
+                background: {
+                    type: "Solid",
+                    color: "#f8fafc"
+                },
+                textColor: "#64748b",
+                attributionLogo: false
+            },
+
+            // 하단 십자선 날짜 라벨: YYYY MM-DD 형식
+            localization: {
+                timeFormatter: (time) => {
+                    if (time && typeof time === "object" && "year" in time) {
+                        return `${time.year} ${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`;
+                    }
+                    if (typeof time === "string") {
+                        const m = time.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                        if (m) return `${m[1]} ${m[2]}-${m[3]}`;
+                    }
+                    if (typeof time === "number") {
+                        const d = new Date(time * 1000);
+                        return `${d.getUTCFullYear()} ${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+                    }
+                    return String(time ?? "");
+                }
+            },
+
+            grid: {
+                vertLines: { color: "#edf1f5" },
+                horzLines: { color: "#edf1f5" }
+            },
+
+            crosshair: {
+                vertLine: {
+                    color: "#64748b",
+                    width: 1,
+                    style: LightweightCharts.LineStyle.Dotted,
+                    labelBackgroundColor: "#475569"
+                },
+                horzLine: {
+                    color: "#64748b",
+                    width: 1,
+                    style: LightweightCharts.LineStyle.Dotted,
+                    labelVisible: false
+                }
+            },
+
+            rightPriceScale: {
+                borderColor: "#e2e8f0"
+            },
+
+            timeScale: {
+                borderColor: "#e2e8f0",
+                timeVisible: false,
+                secondsVisible: false,
+                tickMarkFormatter: (time) => {
+                    if (typeof time === "string") return time.slice(5, 10);
+                    if (time && typeof time === "object" && "year" in time) {
+                        return `${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`;
+                    }
+                    return "";
+                },
+                borderColor: "#e2e8f0",
+                barSpacing: 8,
+                minBarSpacing: 3,
+                rightOffset: 0,
+                fixRightEdge: true,
+                rightBarStaysOnScroll: true
+            }
+        });
+
+        const macd = chart.addSeries(
+            LightweightCharts.LineSeries,
+            {
+                color: "#1976D2",
+                lineWidth: 2,
+                priceLineVisible: false,
+                priceFormat: {
+                    type: "custom",
+                    formatter: value => Math.round(value).toLocaleString("ko-KR")
+                }
+            }
+        );
+
+        const signal = chart.addSeries(
+            LightweightCharts.LineSeries,
+            {
+                color: "#FF9800",
+                lineWidth: 2,
+                priceLineVisible: false,
+                priceFormat: {
+                    type: "custom",
+                    formatter: value => Math.round(value).toLocaleString("ko-KR")
+                }
+            }
+        );
+
+        macd.setData(data.map(row => ({
+            time: normalizeDate(row.date),
+            value: Number(row.macd)
+        })).filter(row => Number.isFinite(row.value)));
+
+        signal.setData(data.map(row => ({
+            time: normalizeDate(row.date),
+            value: Number(row.macd9)
+        })).filter(row => Number.isFinite(row.value)));
+
+        const macdTimes = new Set(data.map(row => normalizeDate(row.date)));
+        const validMarkers = markers.filter(marker => macdTimes.has(marker.time));
+        if (typeof macd.setMarkers === "function") macd.setMarkers(validMarkers);
+        else if (typeof LightweightCharts.createSeriesMarkers === "function") {
+            LightweightCharts.createSeriesMarkers(macd, validMarkers);
+        }
+
+        setInitialVisibleRange(chart, data.length, data, markers);
+
+        chart.__backChartElement = el;
+        detailCharts.push(chart);
+    }
+
+
+    // ============================================================
+    // 일봉 차트
+    // ============================================================
+
+    function drawCandleChart(elementId, data, markers = []) {
+
+        const el = document.getElementById(elementId);
+
+        if (!el || !data || data.length === 0) {
+            if (el) {
+                el.innerHTML = "일봉 데이터가 없습니다.";
+            }
+            return;
+        }
+
+        const chart = LightweightCharts.createChart(el, {
+            width: el.clientWidth,
+            height: 220,
+
+            layout: {
+                background: {
+                    type: "Solid",
+                    color: "#f8fafc"
+                },
+                textColor: "#64748b",
+                attributionLogo: false
+            },
+
+            // 하단 십자선 날짜 라벨: YYYY MM-DD 형식
+            localization: {
+                timeFormatter: (time) => {
+                    if (time && typeof time === "object" && "year" in time) {
+                        return `${time.year} ${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`;
+                    }
+                    if (typeof time === "string") {
+                        const m = time.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                        if (m) return `${m[1]} ${m[2]}-${m[3]}`;
+                    }
+                    if (typeof time === "number") {
+                        const d = new Date(time * 1000);
+                        return `${d.getUTCFullYear()} ${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+                    }
+                    return String(time ?? "");
+                }
+            },
+
+            grid: {
+                vertLines: { color: "#edf1f5" },
+                horzLines: { color: "#edf1f5" }
+            },
+
+            crosshair: {
+                vertLine: {
+                    color: "#64748b",
+                    width: 1,
+                    style: LightweightCharts.LineStyle.Dotted,
+                    labelBackgroundColor: "#475569"
+                },
+                horzLine: {
+                    color: "#64748b",
+                    width: 1,
+                    style: LightweightCharts.LineStyle.Dotted,
+                    labelBackgroundColor: "#475569"
+                }
+            },
+
+            rightPriceScale: {
+                borderColor: "#e2e8f0"
+            },
+
+            timeScale: {
+                borderColor: "#e2e8f0",
+                timeVisible: false,
+                secondsVisible: false,
+                tickMarkFormatter: (time) => {
+                    if (typeof time === "string") return time.slice(5, 10);
+                    if (time && typeof time === "object" && "year" in time) {
+                        return `${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`;
+                    }
+                    return "";
+                },
+                borderColor: "#e2e8f0",
+                barSpacing: 8,
+                minBarSpacing: 3,
+                rightOffset: 0,
+                fixRightEdge: true,
+                rightBarStaysOnScroll: true
+            }
+        });
+
+        const candle = chart.addSeries(
+            LightweightCharts.CandlestickSeries,
+            {
+                upColor: "#ef4444",
+                downColor: "#2563eb",
+                borderUpColor: "#ef4444",
+                borderDownColor: "#2563eb",
+                wickUpColor: "#ef4444",
+                wickDownColor: "#2563eb",
+                priceFormat: {
+                    type: "custom",
+                    formatter: value => Math.round(value).toLocaleString("ko-KR")
+                }
+            }
+        );
+
+        const candleRows = data.map(row => ({
+            time: normalizeDate(row.date),
+            open: Number(row.open),
+            high: Number(row.high),
+            low: Number(row.low),
+            close: Number(row.close)
+        })).filter(row => row.time && [row.open, row.high, row.low, row.close].every(Number.isFinite));
+        candle.setData(candleRows);
+
+        const candleTimes = new Set(candleRows.map(row => row.time));
+        const validMarkers = markers.filter(marker => candleTimes.has(marker.time));
+        if (typeof candle.setMarkers === "function") candle.setMarkers(validMarkers);
+        else if (typeof LightweightCharts.createSeriesMarkers === "function") {
+            LightweightCharts.createSeriesMarkers(candle, validMarkers);
+        }
+
+        setInitialVisibleRange(chart, candleRows.length, candleRows, markers);
+
+        chart.__backChartElement = el;
+        detailCharts.push(chart);
+    }
+
+
+    // 두 차트의 보이는 날짜 범위를 양방향으로 동기화
+    function syncDetailTimeScales(chartA, chartB) {
+        if (!chartA || !chartB) return;
+
+        let syncing = false;
+
+        const syncRange = (source, target) => {
+            source.timeScale().subscribeVisibleTimeRangeChange(range => {
+                if (syncing || !range) return;
+                syncing = true;
+                try {
+                    target.timeScale().setVisibleRange(range);
+                } catch (err) {
+                    // 대상 차트 데이터 범위와 겹치지 않는 경우는 무시
+                } finally {
+                    syncing = false;
+                }
+            });
+        };
+
+        syncRange(chartA, chartB);
+        syncRange(chartB, chartA);
+    }
+
+    // 최근 60개 거래일을 먼저 표시하고 왼쪽으로 드래그하면 과거 데이터 탐색
+    function setInitialVisibleRange(chart, dataLength, rows = [], markers = []) {
+        if (!dataLength) return;
+
+        // 매수일/익절일(손절일)이 있는 경우 두 화살표가 첫 화면에 보이도록 범위 설정
+        const markerTimes = new Set((markers || []).map(m => m.time));
+        const markerIndexes = [];
+        rows.forEach((row, index) => {
+            const time = row.time || normalizeDate(row.date);
+            if (markerTimes.has(time)) markerIndexes.push(index);
+        });
+
+        let from = Math.max(0, dataLength - 60);
+        let to = dataLength - 1;
+
+        if (markerIndexes.length) {
+            from = Math.max(0, Math.min(...markerIndexes) - 20);
+            to = Math.min(dataLength - 1, Math.max(...markerIndexes) + 20);
+            if (to - from < 40) {
+                from = Math.max(0, Math.min(from, to - 40));
+                to = Math.min(dataLength - 1, Math.max(to, from + 40));
+            }
+        }
+
+        chart.timeScale().setVisibleLogicalRange({ from, to });
+    }
+
+    // 패널 드래그/창 크기 변경 후 차트 폭 재계산
+    function resizeDetailCharts() {
+        requestAnimationFrame(() => {
+            detailCharts.forEach(chart => {
+                const el = chart.__backChartElement;
+                if (el && el.clientWidth > 0) {
+                    chart.resize(el.clientWidth, 220);
+                }
+            });
+        });
+    }
+    window.addEventListener("resize", resizeDetailCharts);
+    if (typeof ResizeObserver !== "undefined") {
+        const backChartObserver = new ResizeObserver(resizeDetailCharts);
+        document.addEventListener("DOMContentLoaded", () => {
+            const panel = document.getElementById("east-analysis-panel");
+            if (panel) backChartObserver.observe(panel);
+        });
+    }
+
+    // ============================================================
+    // 현재 MACD 데이터 정규화
+    // ============================================================
+
+
+    function normalizeCurrentMacd(raw, code) {
+        if (!raw) return [];
+
+        // 전체 시계열(list[dict])과 기존 배열형 응답을 모두 지원
+        if (Array.isArray(raw)) {
+            return raw.map(row => ({
+                date: row.date,
+                macd: row.macd,
+                macd9: row.macd9
+            }));
+        }
+
+        if (!Array.isArray(raw.date)) return [];
+        return raw.date.map((date, i) => ({
+            date: date,
+            macd: raw.macd?.[i],
+            macd9: raw.macd9?.[i]
+        }));
+    }
+
+
+
+    // ============================================================
+    // 보조 함수
+    // ============================================================
+
+    function clearDetail() {
+
+        detailCharts.forEach(chart => {
+            try {
+                chart.remove();
+            } catch (e) {}
+        });
+
+        detailCharts = [];
+
+        const panel = document.getElementById("east-analysis-panel");
+
+        if (panel) {
+            panel.innerHTML = `
+                <div class="empty-placeholder"
+                     style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+
+                    <span class="icon" style="font-size:80px;">🔍📈📊</span>
+
+                    <b style="font-size:38px;">종목을 선택하시면</b>
+
+                    <span style="font-size:35px;">
+                        백테스트 차트가 제공됩니다.
+                    </span>
+                </div>
+            `;
+        }
+    }
+
+
+    function normalizeDate(value) {
+
+        if (!value) return "";
+
+        const digits = String(value).replace(/\D/g, "").slice(0, 8);
+
+        if (digits.length === 8) {
+            return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+        }
+
+        return String(value).slice(0, 10);
+    }
+
+
+    function formatDate(value) {
+
+        if (!value) return "-";
+
+        const digits = String(value).replace(/\D/g, "").slice(0, 8);
+
+        if (digits.length === 8) {
+            return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+        }
+
+        return value;
+    }
+
+
+    function formatNumber(value) {
+
+        if (value === null || value === undefined || value === "") {
+            return "-";
+        }
+
+        return Number(value).toLocaleString("ko-KR", {
+            maximumFractionDigits: 2
+        });
+    }
+
+
+    function escapeHtml(value) {
+
+        return String(value ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+</script>
+
+</body>
+</html>

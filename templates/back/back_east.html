@@ -1,0 +1,107 @@
+<!-- 백테스트 전용 오른쪽 차트 영역 -->
+
+<style>
+    .back-east-side {
+        flex: 1 1 0;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: #ffffff;
+    }
+
+    #east-analysis-panel {
+        width: 100%;
+        height: 100%;
+        padding: 18px 14px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        min-width: 0;
+        background: #ffffff;
+    }
+
+    .back-east-empty {
+        width: 100%;
+        height: 100%;
+        min-height: 500px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #64748b;
+        text-align: center;
+    }
+
+    .back-east-empty .empty-icon {
+        font-size: 65px;
+        margin-bottom: 20px;
+    }
+
+    .back-east-empty .empty-title {
+        font-size: 27px;
+        font-weight: 700;
+        color: #334155;
+        margin-bottom: 10px;
+    }
+
+    .back-east-empty .empty-description {
+        font-size: 18px;
+        color: #94a3b8;
+    }
+
+    .back-chart-title {
+        margin: 18px 0 7px;
+        font-size: 14px;
+        font-weight: 700;
+        color: #334155;
+    }
+
+    .back-chart {
+        width: 100%;
+        min-width: 0;
+        height: 220px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+    }
+
+    .back-detail-info {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 15px;
+        margin: 10px 0;
+        font-size: 13px;
+        color: #475569;
+    }
+
+    .back-detail-info strong {
+        color: #111827;
+    }
+
+    .back-east-side .back-error {
+        color: #dc2626;
+    }
+</style>
+
+<div class="back-east-side">
+
+    <div id="east-analysis-panel">
+
+        <div class="back-east-empty">
+
+            <div class="empty-icon">🔍📈📊</div>
+
+            <div class="empty-title">
+                종목을 선택하시면
+            </div>
+
+            <div class="empty-description">
+                백테스트 차트가 제공됩니다.
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
