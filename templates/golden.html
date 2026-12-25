@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -12,9 +13,7 @@ body{
     background:#fff;
 }
 
-h2{
-    margin:0;
-}
+h2{margin:0;}
 
 .title-bar{
     display:flex;
@@ -26,37 +25,19 @@ h2{
 .home-btn{
     width:120px;
     height:34px;
-
     display:flex;
     align-items:center;
     justify-content:center;
-
-    border:0px solid #94a3b8;
+    border:0;
     border-radius:6px;
-
     background:#64748b;
     color:#fff;
-
     font-size:15px;
     font-weight:600;
-
     cursor:pointer;
-    line-height:1;
 }
 
-.home-btn:hover{
-    background:#475569;
-}
-
-#sql{
-    width:100%;
-    height:180px;
-    padding:10px;
-    box-sizing:border-box;
-    font-family:Consolas, monospace;
-    font-size:14px;
-    resize:vertical;
-}
+.home-btn:hover{background:#475569;}
 
 button{
     width:90px;
@@ -64,6 +45,87 @@ button{
     cursor:pointer;
 }
 
+/* 탭 영역 */
+.tab-bar{
+    display:flex;
+    align-items:center;
+    gap:3px;
+    border-bottom:1px solid #ccc;
+    margin-bottom:0;
+    min-height:36px;
+}
+
+.sql-tab{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    padding:7px 12px;
+    border:1px solid #ccc;
+    border-bottom:0;
+    border-radius:5px 5px 0 0;
+    background:#f3f4f6;
+    color:#555;
+    cursor:pointer;
+    font-size:13px;
+    user-select:none;
+}
+
+.sql-tab.active{
+    background:#fff;
+    color:#111;
+    font-weight:700;
+    position:relative;
+    margin-bottom:-1px;
+    border-bottom:1px solid #fff;
+}
+
+.tab-close{
+    font-size:15px;
+    color:#999;
+    line-height:12px;
+    cursor:pointer;
+}
+
+.tab-close:hover{color:#dc2626;}
+
+.add-tab{
+    width:30px;
+    height:28px;
+    border:1px solid #ccc;
+    border-radius:5px;
+    background:#fff;
+    font-size:20px;
+    line-height:20px;
+    color:#444;
+}
+
+.add-tab:hover{background:#f0f7ff;}
+
+/* CodeMirror SQL 편집기 */
+#editorHost{
+    width:100%;
+    height:180px;
+    min-height:60px;
+    border:1px solid #ccc;
+    border-top:0;
+    box-sizing:border-box;
+    overflow:auto;
+}
+.cm-editor{
+    height:100%;
+    font-family:Consolas,monospace;
+    font-size:14px;
+}
+.cm-scroller{overflow:auto;}
+.cm-gutters{background:#f8fafc;border-right:1px solid #e5e7eb;}
+.cm-activeLineGutter{background:#eef2ff;}
+.cm-focused{outline:none !important;}
+.cm-tooltip-autocomplete ul{font-family:Consolas,monospace;font-size:13px;}
+.cm-tooltip-autocomplete ul li[aria-selected]{background:#dbeafe;color:#111;}
+.cm-panels{font-size:12px;}
+.cm-search{padding:4px;}
+
+/* 툴바 */
 .toolbar{
     display:flex;
     align-items:center;
@@ -79,26 +141,18 @@ button{
 .run-btn{
     width:110px !important;
     height:36px !important;
-
     margin-right:55px;
-
     background:#2563eb;
     color:#fff;
     border:1px solid #1d4ed8;
-
     border-radius:6px;
-
     font-size:15px;
     font-weight:700;
-
-    cursor:pointer;
 }
 
-.run-btn:hover{
-    background:#1d4ed8;
-}
+.run-btn:hover{background:#1d4ed8;}
 
-#loading{
+.loading{
     display:none;
     color:#2563eb;
     font-weight:600;
@@ -120,11 +174,32 @@ button{
     to{transform:rotate(360deg);}
 }
 
+/* 보이지 않는 드래그 조절 영역 */
+.resize-handle{
+    height:6px;
+    cursor:ns-resize;
+    background:transparent;
+    border:0;
+    border-radius:0;
+    margin:-3px 0;
+    padding:0;
+    position:relative;
+    z-index:5;
+    touch-action:none;
+}
+
+.resize-handle:hover,
+.resize-handle.dragging{
+    background:transparent;
+}
+
 #result{
-    margin-top:10px;
     height:570px;
+    min-height:150px;
     overflow:auto;
     border:1px solid #ccc;
+    box-sizing:border-box;
+    resize:none;
 }
 
 table{
@@ -142,11 +217,16 @@ th,td{
 th{
     position:sticky;
     top:0;
+    z-index:2;
     background:#f5f5f5;
     text-align:center;
 }
 
+/* 왼쪽 No 열 고정 */
 .rowno{
+    position:sticky;
+    left:0;
+    z-index:3;
     width:30px;
     min-width:30px;
     padding:4px 6px;
@@ -155,18 +235,103 @@ th{
     background:#fafafa;
 }
 
-.num{
-    text-align:right;
+th.rowno{
+    top:0;
+    left:0;
+    z-index:4;
+    background:#f5f5f5;
+    cursor:pointer;
 }
 
-.text{
-    text-align:left;
+td.rowno{
+    cursor:pointer;
+    user-select:none;
 }
+
+tr.row-selected td{
+    background:#dbeafe !important;
+}
+
+th.rowno.all-selected{
+    background:#bfdbfe !important;
+    color:#1d4ed8;
+}
+
+#copyContextMenu{
+    display:none;
+    position:fixed;
+    z-index:99999;
+    min-width:150px;
+    padding:4px;
+    background:#fff;
+    border:1px solid #cbd5e1;
+    border-radius:6px;
+    box-shadow:0 4px 14px rgba(0,0,0,.18);
+}
+
+#copyContextMenu button{
+    display:block;
+    width:100%;
+    height:32px;
+    padding:0 10px;
+    border:0;
+    border-radius:4px;
+    background:#fff;
+    text-align:left;
+    font-size:13px;
+    cursor:pointer;
+}
+
+#copyContextMenu button:hover{
+    background:#eff6ff;
+}
+
+.num{text-align:right;}
+.text{text-align:left;}
 
 #error{
     color:red;
     padding:10px;
 }
+
+body.resizing{
+    cursor:ns-resize;
+    user-select:none;
+}
+
+.tool-input{
+    height:30px;
+    width:190px;
+    box-sizing:border-box;
+    padding:4px 8px;
+    border:1px solid #ccc;
+    border-radius:4px;
+    font-size:13px;
+}
+.tool-small{
+    width:auto !important;
+    min-width:70px;
+    padding:0 9px;
+}
+.cancel-btn{
+    width:75px !important;
+    height:36px !important;
+    color:#b91c1c;
+    border:1px solid #fca5a5;
+    background:#fff;
+    border-radius:5px;
+    font-weight:600;
+}
+.cancel-btn:disabled{opacity:.45;cursor:not-allowed;}
+.result-status{
+    color:#2563eb;
+    font-size:13px;
+    font-weight:600;
+    white-space:nowrap;
+}
+th.sortable{cursor:pointer;user-select:none;}
+th.sortable:hover{background:#e8eef8;}
+
 </style>
 </head>
 
@@ -181,7 +346,7 @@ th{
                 type="button"
                 onmouseover="this.style.background='#f0f7ff'"
                 onmouseout="this.style.background='#ffffff'"
-                style="width:110px; height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:15px;font-weight:550;">
+                style="width:110px;height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:15px;font-weight:550;">
                 🚀 매매전략
             </button>
         </a>
@@ -192,140 +357,839 @@ th{
     </div>
 </div>
 
-<textarea id="sql">SELECT * FROM tb_kospi</textarea>
+<!-- 탭 -->
+<div class="tab-bar" id="tabBar"></div>
 
-<div class="toolbar">
-    <button class="run-btn" onclick="runSql()">실행</button>
+<!-- SQL 작업 영역 -->
+<div id="workspace"></div>
 
-    <div id="loading">
-        <span class="spinner"></span>
-        조회중...
-    </div>
-
-    <button type="button" onclick="sampleKospi()">코스피</button>
-    <button type="button" onclick="sampleIlbong()">일봉</button>
-    <button type="button" onclick="sampleFin()">재무</button>
-    <button type="button" onclick="sampleHoga()">호가</button>
-    <button type="button" onclick="resetSql()">초기화</button>
+<div id="copyContextMenu">
+    <button type="button" onclick="copySelectedRows(false)">복사</button>
+    <button type="button" onclick="copySelectedRows(true)">Title 포함 복사</button>
 </div>
 
-<div id="result"></div>
+<script type="module">
+import {EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter} from "https://esm.sh/@codemirror/view@6";
+import {EditorState} from "https://esm.sh/@codemirror/state@6";
+import {basicSetup} from "https://esm.sh/codemirror@6";
+import {sql} from "https://esm.sh/@codemirror/lang-sql@6";
+import {autocompletion, completionKeymap, startCompletion} from "https://esm.sh/@codemirror/autocomplete@6";
+import {oneDark} from "https://esm.sh/@codemirror/theme-one-dark@6";
 
-<script>
-window.onload = function () {
-    const sql = sessionStorage.getItem("golden_sql");
-    if (sql) {
-        document.getElementById("sql").value = sql;
+let tabs = [];
+let activeTabId = null;
+let nextTabId = 1;
+let editorView = null;
+let schemaTables = {};
+let schemaLoaded = false;
+
+const SQL_KEYWORDS = [
+    "SELECT","FROM","WHERE","AND","OR","NOT","IN","BETWEEN","LIKE","ILIKE",
+    "ORDER BY","GROUP BY","HAVING","LIMIT","OFFSET","JOIN","INNER JOIN",
+    "LEFT JOIN","RIGHT JOIN","FULL JOIN","ON","AS","DISTINCT","CASE","WHEN",
+    "THEN","ELSE","END","UNION","UNION ALL","WITH","INSERT INTO","UPDATE",
+    "SET","DELETE FROM","CREATE TABLE","ALTER TABLE","DROP TABLE","ASC","DESC",
+    "IS NULL","IS NOT NULL","COUNT","SUM","AVG","MIN","MAX","COALESCE"
+];
+
+function createTab(name, sqlText = "SELECT * FROM tb_kospi"){
+    return {
+        id: nextTabId++,
+        name,
+        sql: sqlText,
+        resultData: null,
+        resultHtml: "",
+        loadingText: "",
+        loading: false,
+        elapsedMs: null,
+        sqlHeight: 180,
+        resultHeight: 570,
+        requestId: null,
+        sortColumn: null,
+        sortDirection: "asc",
+        searchText: "",
+        selectedRows: [],
+        allRowsSelected: false
+    };
+}
+
+function getActiveTab(){
+    return tabs.find(t => t.id === activeTabId);
+}
+
+function saveTabs(){
+    const active = getActiveTab();
+    if(active && editorView){
+        active.sql = editorView.state.doc.toString();
     }
-};
+    sessionStorage.setItem("golden_tabs", JSON.stringify({
+        tabs, activeTabId, nextTabId
+    }));
+    if(active) sessionStorage.setItem("golden_sql", active.sql);
+}
 
-function resetSql() {
-    sessionStorage.removeItem("golden_sql");
-    document.getElementById("sql").value = "SELECT * FROM tb_kospi";
-    document.getElementById("result").innerHTML = "";
-    document.getElementById("loading").style.display = "none";
+function loadTabs(){
+    // 백테스트 화면에서 새로 전달한 SQL이 기존 탭 복원보다 우선한다.
+    // 이전 골든 탭의 SQL이 새 SQL을 덮어쓰는 문제를 방지한다.
+    const incomingSql = sessionStorage.getItem("golden_incoming_sql");
+    const incomingKey = sessionStorage.getItem("golden_incoming_key");
+
+    if(incomingSql !== null){
+        // 기존 탭은 보존하고, 전달받은 SQL을 새 탭으로 연다.
+        const saved = sessionStorage.getItem("golden_tabs");
+        if(saved){
+            try{
+                const data = JSON.parse(saved);
+                if(Array.isArray(data.tabs) && data.tabs.length){
+                    tabs = data.tabs;
+                    activeTabId = data.activeTabId;
+                    nextTabId = data.nextTabId || (Math.max(...tabs.map(t => Number(t.id) || 0)) + 1);
+                    if(!getActiveTab()) activeTabId = tabs[0].id;
+                }
+            }catch(e){
+                console.error("기존 탭 복원 오류:", e);
+                tabs = [];
+                activeTabId = null;
+            }
+        }
+
+        const tabName = incomingKey || "전달받은 SQL";
+        const incomingTab = createTab(tabName, incomingSql);
+        tabs.push(incomingTab);
+        activeTabId = incomingTab.id;
+
+        // 일회성 전달값은 즉시 제거한다. 새로고침 시 같은 SQL을 다시 덮어쓰지 않는다.
+        sessionStorage.removeItem("golden_incoming_sql");
+        sessionStorage.removeItem("golden_incoming_key");
+
+        saveTabs();
+        return;
+    }
+
+    // 외부에서 새 SQL이 전달되지 않은 일반 진입은 기존 동작 유지
+    const saved = sessionStorage.getItem("golden_tabs");
+    if(saved){
+        try{
+            const data = JSON.parse(saved);
+            if(Array.isArray(data.tabs) && data.tabs.length){
+                tabs = data.tabs;
+                activeTabId = data.activeTabId;
+                nextTabId = data.nextTabId || tabs.length + 1;
+                if(!getActiveTab()) activeTabId = tabs[0].id;
+                return;
+            }
+        }catch(e){
+            console.error("탭 복원 오류:", e);
+        }
+    }
+
+    const oldSql = sessionStorage.getItem("golden_sql");
+    const first = createTab("SQL 1", oldSql || "SELECT * FROM tb_kospi");
+    tabs.push(first);
+    activeTabId = first.id;
+    saveTabs();
+}
+
+async function loadSchema(){
+    try{
+        const res = await fetch("/golden_schema");
+        const data = await res.json();
+        if(!data.error && data.tables){
+            schemaTables = data.tables;
+            schemaLoaded = true;
+        }
+    }catch(e){
+        console.warn("SQL 자동완성용 스키마를 불러오지 못했습니다.", e);
+    }
+}
+
+function completionSource(context){
+    const word = context.matchBefore(/[A-Za-z_][\w$]*/);
+    if(!word && !context.explicit) return null;
+
+    const options = [];
+    const add = (label, type, detail) => options.push({label, type, detail});
+
+    SQL_KEYWORDS.forEach(k => add(k, "keyword", "SQL"));
+
+    Object.entries(schemaTables).forEach(([table, columns]) => {
+        add(table, "class", "테이블");
+        columns.forEach(col => add(col, "property", table));
+    });
+
+    const unique = new Map();
+    options.forEach(o => {
+        const key = o.label.toLowerCase();
+        if(!unique.has(key)) unique.set(key, o);
+    });
+
+    const from = word ? word.from : context.pos;
+    return {
+        from,
+        options: [...unique.values()],
+        validFor: /^[\w$ ]*$/
+    };
+}
+
+function renderTabs(){
+    const tabBar = document.getElementById("tabBar");
+    let html = "";
+
+    tabs.forEach(tab => {
+        html += `
+            <div class="sql-tab ${tab.id === activeTabId ? "active" : ""}"
+                 onclick="switchTab(${tab.id})">
+                <span>${escapeHtml(tab.name)}</span>
+                <span class="tab-close"
+                      onclick="closeTab(event, ${tab.id})">×</span>
+            </div>`;
+    });
+
+    html += `<button class="add-tab" type="button"
+                    title="새 SQL 탭" onclick="addTab()">+</button>`;
+    tabBar.innerHTML = html;
+}
+
+function renderWorkspace(){
+    const tab = getActiveTab();
+    if(!tab) return;
+
+    if(editorView){
+        tab.sql = editorView.state.doc.toString();
+        editorView.destroy();
+        editorView = null;
+    }
+
+    const workspace = document.getElementById("workspace");
+    workspace.innerHTML = `
+        <div id="editorHost" style="height:${tab.sqlHeight}px"></div>
+        <div id="sqlResize" class="resize-handle"
+             title="SQL 입력창 높이 조절"></div>
+
+        <div class="toolbar">
+            <button class="run-btn" onclick="runSql()">실행</button>
+            <button id="cancelBtn" class="cancel-btn"
+                    onclick="cancelSql()" ${tab.loading ? "" : "disabled"}>취소</button>
+
+            <span id="loading" class="result-status">
+                ${tab.loading ? '<span class="spinner"></span>' : ''}
+                ${escapeHtml(tab.loadingText)}
+            </span>
+
+            <button class="tool-small" onclick="sampleKospi()">코스피</button>
+            <button class="tool-small" onclick="sampleIlbong()">일봉</button>
+            <button class="tool-small" onclick="sampleFin()">재무</button>
+            <button class="tool-small" onclick="sampleHoga()">호가</button>
+            <input id="resultSearch" class="tool-input"
+                   placeholder="결과 검색..." value="${escapeAttribute(tab.searchText)}"
+                   oninput="searchResults(this.value)">
+            <button class="tool-small" onclick="downloadCsv()">CSV</button>
+        </div>
+
+        <div id="topResize" class="resize-handle"
+             title="입력창과 출력창 크기 조절"></div>
+        <div id="result" style="height:${tab.resultHeight}px"></div>
+        <div id="bottomResize" class="resize-handle"
+             title="출력창 높이 조절"></div>
+    `;
+
+    editorView = new EditorView({
+        state: EditorState.create({
+            doc: tab.sql,
+            extensions: [
+                basicSetup,
+                sql(),
+                autocompletion({override:[completionSource]}),
+                EditorView.updateListener.of(update => {
+                    if(update.docChanged){
+                        tab.sql = update.state.doc.toString();
+                        saveTabs();
+                    }
+                }),
+                EditorView.theme({
+                    "&": {height:"100%"},
+                    ".cm-content": {padding:"8px 0"},
+                    ".cm-line": {padding:"0 8px"}
+                })
+            ]
+        }),
+        parent: document.getElementById("editorHost")
+    });
+
+    renderResult();
+    bindResize();
+}
+
+function addTab(){
+    const tab = createTab("SQL " + nextTabId);
+    tabs.push(tab);
+    activeTabId = tab.id;
+    saveTabs();
+    renderAll();
+}
+
+function switchTab(id){
+    if(activeTabId === id) return;
+    saveTabs();
+    activeTabId = id;
+    saveTabs();
+    renderAll();
+}
+
+function closeTab(e, id){
+    e.stopPropagation();
+    if(tabs.length === 1){
+        alert("마지막 탭은 닫을 수 없습니다.");
+        return;
+    }
+    const index = tabs.findIndex(t => t.id === id);
+    if(index < 0) return;
+
+    const target = tabs[index];
+    if(target.loading && target.requestId){
+        fetch("/golden_api/cancel", {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({request_id:target.requestId})
+        }).catch(()=>{});
+    }
+
+    tabs.splice(index, 1);
+    if(activeTabId === id){
+        activeTabId = tabs[Math.min(index, tabs.length - 1)].id;
+    }
+    saveTabs();
+    renderAll();
+}
+
+function renderAll(){
+    renderTabs();
+    renderWorkspace();
+}
+
+function bindResize(){
+    const host = document.getElementById("editorHost");
+    const result = document.getElementById("result");
+    const tab = getActiveTab();
+
+    const handles = {
+        sql:document.getElementById("sqlResize"),
+        top:document.getElementById("topResize"),
+        bottom:document.getElementById("bottomResize")
+    };
+
+    let mode = null, startY = 0, startSql = 0, startResult = 0, activeHandle = null;
+
+    function start(e, selectedMode, handle){
+        e.preventDefault();
+        mode = selectedMode;
+        activeHandle = handle;
+        startY = e.clientY;
+        startSql = host.offsetHeight;
+        startResult = result.offsetHeight;
+        document.body.classList.add("resizing");
+        handle.classList.add("dragging");
+        document.addEventListener("pointermove", move);
+        document.addEventListener("pointerup", stop);
+        document.addEventListener("pointercancel", stop);
+    }
+
+    function move(e){
+        if(!mode) return;
+        const dy = e.clientY - startY;
+
+        if(mode === "sql"){
+            tab.sqlHeight = Math.max(60, Math.min(600, startSql + dy));
+            host.style.height = tab.sqlHeight + "px";
+        }else if(mode === "top"){
+            tab.sqlHeight = Math.max(60, Math.min(600, startSql + dy));
+            tab.resultHeight = Math.max(150, startResult + startSql - tab.sqlHeight);
+            host.style.height = tab.sqlHeight + "px";
+            result.style.height = tab.resultHeight + "px";
+        }else{
+            tab.resultHeight = Math.max(150, startResult + dy);
+            result.style.height = tab.resultHeight + "px";
+        }
+    }
+
+    function stop(){
+        if(!mode) return;
+        mode = null;
+        document.body.classList.remove("resizing");
+        activeHandle?.classList.remove("dragging");
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", stop);
+        document.removeEventListener("pointercancel", stop);
+        saveTabs();
+    }
+
+    handles.sql.addEventListener("pointerdown", e => start(e,"sql",handles.sql));
+    handles.top.addEventListener("pointerdown", e => start(e,"top",handles.top));
+    handles.bottom.addEventListener("pointerdown", e => start(e,"bottom",handles.bottom));
 }
 
 async function runSql(){
-    const loading = document.getElementById("loading");
+    const tab = getActiveTab();
+    if(!tab || tab.loading) return;
 
-    loading.style.display = "block";
-    loading.innerHTML = `<span class="spinner"></span>조회중...`;
+    tab.sql = editorView.state.doc.toString();
+    const requestId = crypto.randomUUID();
+    tab.requestId = requestId;
+    tab.loading = true;
+    tab.loadingText = "조회중...";
+    tab.elapsedMs = null;
+    tab.resultData = null;
+    renderResult();
+    updateRunStatus(tab);
+    saveTabs();
 
-    document.getElementById("result").innerHTML = "";
-
-    const sql = document.getElementById("sql").value;
-    sessionStorage.setItem("golden_sql", sql);
+    const started = performance.now();
 
     try{
         const res = await fetch("/golden_api", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({ sql })
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({sql:tab.sql, request_id:requestId})
         });
-
         const data = await res.json();
 
-        if (data.error) {
-            loading.style.display = "none";
-            document.getElementById("result").innerHTML = `<div id="error">${data.error}</div>`;
-            return;
+        if(tab.requestId !== requestId) return;
+
+        tab.loading = false;
+        tab.requestId = null;
+        tab.elapsedMs = data.elapsed_ms ?? (performance.now() - started);
+
+        if(data.error){
+            tab.loadingText = data.error;
+            tab.resultData = null;
+            tab.resultHtml = `<div id="error">${escapeHtml(data.error)}</div>`;
+        }else{
+            tab.resultData = {
+                columns:data.columns || [],
+                rows:data.rows || []
+            };
+            tab.selectedRows = [];
+            tab.allRowsSelected = false;
+            tab.loadingText =
+                ` ${tab.resultData.rows.length.toLocaleString()}건 · ${Math.round(Number(tab.elapsedMs))} ms`;
         }
 
-        loading.innerHTML = `총 ${data.rows.length.toLocaleString()}건`;
+        if(activeTabId === tab.id){
+            updateRunStatus(tab);
+            renderResult();
+        }
+    }catch(err){
+        if(tab.requestId !== requestId) return;
+        tab.loading = false;
+        tab.requestId = null;
+        tab.loadingText = String(err);
+        tab.resultData = null;
+        tab.resultHtml = `<div id="error">${escapeHtml(err)}</div>`;
+        if(activeTabId === tab.id){
+            updateRunStatus(tab);
+            renderResult();
+        }
+    }
+    saveTabs();
+}
 
-        let html = "<table>";
-        html += "<tr>";
-        html += "<th class='rowno'>No</th>";
+async function cancelSql(){
+    const tab = getActiveTab();
+    if(!tab || !tab.loading || !tab.requestId) return;
 
-        data.columns.forEach(c => {
-            html += `<th>${c}</th>`;
+    const btn = document.getElementById("cancelBtn");
+    btn.disabled = true;
+    btn.textContent = "취소 중";
+
+    try{
+        await fetch("/golden_api/cancel", {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({request_id:tab.requestId})
+        });
+    }catch(e){
+        console.error("쿼리 취소 요청 오류:", e);
+    }
+}
+
+function updateRunStatus(tab){
+    const loading = document.getElementById("loading");
+    const cancel = document.getElementById("cancelBtn");
+    if(!loading || !cancel) return;
+
+    loading.innerHTML = tab.loading
+        ? `<span class="spinner"></span>${escapeHtml(tab.loadingText)}`
+        : escapeHtml(tab.loadingText);
+
+    cancel.disabled = !tab.loading;
+    cancel.textContent = "취소";
+}
+
+function renderResult(){
+    const tab = getActiveTab();
+    const result = document.getElementById("result");
+    if(!tab || !result) return;
+
+    if(tab.resultHtml && !tab.resultData){
+        result.innerHTML = tab.resultHtml;
+        return;
+    }
+    if(!tab.resultData){
+        result.innerHTML = "";
+        return;
+    }
+
+    const columns = tab.resultData.columns;
+    let rows = tab.resultData.rows.map((row,index)=>({row,index}));
+
+    if(tab.searchText){
+        const q = tab.searchText.toLowerCase();
+        rows = rows.filter(item =>
+            item.row.some(value => String(value ?? "").toLowerCase().includes(q))
+        );
+    }
+
+    if(tab.sortColumn !== null){
+        const col = tab.sortColumn;
+        const direction = tab.sortDirection === "asc" ? 1 : -1;
+        rows.sort((a,b)=>{
+            const av = a.row[col], bv = b.row[col];
+            if(av == null && bv == null) return 0;
+            if(av == null) return 1;
+            if(bv == null) return -1;
+            const an = Number(av), bn = Number(bv);
+            if(String(av).trim() !== "" && String(bv).trim() !== "" &&
+               Number.isFinite(an) && Number.isFinite(bn)){
+                return (an-bn)*direction;
+            }
+            return String(av).localeCompare(String(bv), "ko", {numeric:true})*direction;
+        });
+    }
+
+    const selectedRows = new Set(tab.selectedRows || []);
+    const allSelected = !!tab.allRowsSelected;
+
+    let html = `<table><thead><tr><th class="rowno ${allSelected ? "all-selected" : ""}"
+        onclick="toggleAllRows(event)"
+        oncontextmenu="showCopyMenu(event, 'all')"
+        title="클릭: 전체 선택 / 우클릭: 복사">No</th>`;
+    columns.forEach((column,index)=>{
+        const arrow = tab.sortColumn === index
+            ? (tab.sortDirection === "asc" ? " ▲" : " ▼") : "";
+        html += `<th class="sortable" onclick="sortResult(${index})">${escapeHtml(column)}${arrow}</th>`;
+    });
+    html += "</tr></thead><tbody>";
+
+    rows.forEach(item=>{
+        const isSelected = allSelected || selectedRows.has(item.index);
+        html += `<tr class="${isSelected ? "row-selected" : ""}">
+            <td class="rowno"
+                onclick="toggleResultRow(event, ${item.index})"
+                oncontextmenu="showCopyMenu(event, ${item.index})"
+                title="클릭: 행 선택 / 우클릭: 복사">${item.index+1}</td>`;
+        item.row.forEach((value,index)=>{
+            const col = String(columns[index] || "").toUpperCase();
+            const isCode = col === "CODE" || col === "코드";
+            const isDate = col === "DATE" || col === "일자";
+            const raw = String(value ?? "").replace(/,/g,"");
+            const numeric = raw !== "" && !isNaN(raw);
+            let display = value ?? "";
+            if(numeric && !isCode && !isDate) display = Number(raw).toLocaleString();
+            html += `<td class="${numeric && !isCode && !isDate ? "num":"text"}">${escapeHtml(display)}</td>`;
         });
         html += "</tr>";
+    });
 
-        data.rows.forEach((row, idx) => {
-            html += "<tr>";
-            html += `<td class="rowno">${idx + 1}</td>`;
+    html += "</tbody></table>";
+    result.innerHTML = html;
+}
 
-            row.forEach((v, i) => {
-                const col = String(data.columns[i] || "").toUpperCase();
-                const isCode = col === "CODE" || col === "코드";
-                const isDate = col === "DATE" || col === "일자";
+let copyMenuTarget = null;
 
-                const raw = String(v ?? "").replace(/,/g, "");
-                const isNum = !isNaN(raw) && raw !== "";
+function toggleResultRow(event, rowIndex){
+    event.stopPropagation();
+    const tab = getActiveTab();
+    if(!tab || !tab.resultData) return;
 
-                let value = v ?? "";
-                if (isNum && !isCode && !isDate) {
-                    value = Number(raw).toLocaleString();
-                }
+    if(tab.allRowsSelected){
+        tab.allRowsSelected = false;
+        tab.selectedRows = tab.resultData.rows.map((_, index) => index)
+            .filter(index => index !== rowIndex);
+    }else{
+        const selected = new Set(tab.selectedRows || []);
+        if(selected.has(rowIndex)) selected.delete(rowIndex);
+        else selected.add(rowIndex);
+        tab.selectedRows = [...selected];
+    }
 
-                html += `<td class="${isNum && !isCode && !isDate ? "num" : "text"}">${value}</td>`;
-            });
+    renderResult();
+    saveTabs();
+}
 
-            html += "</tr>";
+function toggleAllRows(event){
+    event.stopPropagation();
+    const tab = getActiveTab();
+    if(!tab || !tab.resultData) return;
+
+    tab.allRowsSelected = !tab.allRowsSelected;
+    tab.selectedRows = tab.allRowsSelected
+        ? tab.resultData.rows.map((_, index) => index)
+        : [];
+
+    renderResult();
+    saveTabs();
+}
+
+function showCopyMenu(event, target){
+    event.preventDefault();
+    event.stopPropagation();
+
+    const tab = getActiveTab();
+    if(!tab || !tab.resultData) return;
+
+    if(target !== "all"){
+        const selected = new Set(tab.selectedRows || []);
+        if(!tab.allRowsSelected && !selected.has(target)){
+            selected.add(target);
+            tab.selectedRows = [...selected];
+            renderResult();
+            saveTabs();
+        }
+    }else if(!tab.allRowsSelected && !(tab.selectedRows || []).length){
+        tab.allRowsSelected = true;
+        tab.selectedRows = tab.resultData.rows.map((_, index) => index);
+        renderResult();
+        saveTabs();
+    }
+
+    copyMenuTarget = target;
+    const menu = document.getElementById("copyContextMenu");
+    menu.style.display = "block";
+
+    const menuWidth = 170;
+    const menuHeight = 76;
+    menu.style.left = Math.min(event.clientX, window.innerWidth - menuWidth - 8) + "px";
+    menu.style.top = Math.min(event.clientY, window.innerHeight - menuHeight - 8) + "px";
+}
+
+async function copySelectedRows(includeTitle){
+    const menu = document.getElementById("copyContextMenu");
+    menu.style.display = "none";
+
+    const tab = getActiveTab();
+    if(!tab || !tab.resultData) return;
+
+    const selected = tab.allRowsSelected
+        ? tab.resultData.rows.map((_, index) => index)
+        : (tab.selectedRows || []);
+
+    if(!selected.length){
+        alert("복사할 행을 선택하세요.");
+        return;
+    }
+
+    const lines = [];
+    if(includeTitle){
+        lines.push(tab.resultData.columns.join("\t"));
+    }
+
+    selected.forEach(index => {
+        const row = tab.resultData.rows[index];
+        if(row) lines.push(row.map(value => value ?? "").join("\t"));
+    });
+
+    const text = lines.join("\n");
+
+    try{
+        await navigator.clipboard.writeText(text);
+    }catch(error){
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        textarea.remove();
+    }
+}
+
+function clearResultRowSelection(){
+    const tab = getActiveTab();
+    if(!tab || !tab.resultData) return;
+
+    const hasSelection = !!tab.allRowsSelected || (tab.selectedRows || []).length > 0;
+    if(!hasSelection) return;
+
+    tab.selectedRows = [];
+    tab.allRowsSelected = false;
+    renderResult();
+    saveTabs();
+}
+
+document.addEventListener("click", event => {
+    const menu = document.getElementById("copyContextMenu");
+
+    // 복사 메뉴 내부 클릭은 선택 상태를 유지
+    if(menu && menu.contains(event.target)) return;
+
+    if(menu) menu.style.display = "none";
+
+    // 결과 테이블 바깥을 클릭하면 행 선택 해제
+    if(!event.target.closest("#result table")){
+        clearResultRowSelection();
+    }
+});
+
+document.addEventListener("keydown", event => {
+    if(event.key === "Escape"){
+        const menu = document.getElementById("copyContextMenu");
+        if(menu) menu.style.display = "none";
+
+        // ESC로도 행 선택 해제
+        clearResultRowSelection();
+    }
+});
+
+function sortResult(index){
+    const tab = getActiveTab();
+    if(tab.sortColumn === index){
+        tab.sortDirection = tab.sortDirection === "asc" ? "desc" : "asc";
+    }else{
+        tab.sortColumn = index;
+        tab.sortDirection = "asc";
+    }
+    renderResult();
+    saveTabs();
+}
+
+function searchResults(value){
+    const tab = getActiveTab();
+    tab.searchText = value;
+    renderResult();
+    saveTabs();
+}
+
+function downloadCsv(){
+    const tab = getActiveTab();
+    if(!tab || !tab.resultData){
+        alert("내보낼 조회 결과가 없습니다.");
+        return;
+    }
+    const quote = value => `"${String(value ?? "").replace(/"/g,'""')}"`;
+    const lines = [
+        tab.resultData.columns.map(quote).join(","),
+        ...tab.resultData.rows.map(row => row.map(quote).join(","))
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+        type:"text/csv;charset=utf-8;"
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${tab.name.replace(/[\\/:*?"<>|]/g,"_")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+function formatSql(){
+    if(!editorView) return;
+    const source = editorView.state.doc.toString();
+    const formatted = formatSqlText(source);
+    editorView.dispatch({
+        changes:{from:0,to:editorView.state.doc.length,insert:formatted}
+    });
+}
+
+function formatSqlText(source){
+    const keywords = [
+        "SELECT","FROM","WHERE","GROUP BY","HAVING","ORDER BY","LIMIT",
+        "OFFSET","LEFT JOIN","RIGHT JOIN","INNER JOIN","FULL JOIN",
+        "JOIN","ON","AND","OR","UNION ALL","UNION","SET","VALUES"
+    ];
+    let result = source.replace(/\s+/g," ").trim();
+    keywords.sort((a,b)=>b.length-a.length).forEach(keyword=>{
+        const re = new RegExp("\\b" + keyword.replace(/ /g,"\\s+") + "\\b","ig");
+        result = result.replace(re, "\n" + keyword);
+    });
+    result = result.replace(/^\n/,"");
+    result = result.replace(/\n(WHERE|AND|OR|ON)\b/gi,"\n    $1");
+    return result;
+}
+
+function setSampleSql(value){
+    const tab = getActiveTab();
+    tab.sql = value;
+    if(editorView){
+        editorView.dispatch({
+            changes:{from:0,to:editorView.state.doc.length,insert:value}
         });
-
-        html += "</table>";
-        document.getElementById("result").innerHTML = html;
+        editorView.focus();
     }
-    catch(err){
-        loading.style.display = "none";
-        document.getElementById("result").innerHTML = `<div id="error">${err}</div>`;
-    }
+    saveTabs();
 }
 
 function sampleKospi(){
-    document.getElementById("sql").value =
-`SELECT *
-FROM tb_kospi`;
+    setSampleSql("SELECT *\nFROM tb_kospi");
 }
-
 function sampleIlbong(){
-    document.getElementById("sql").value =
-`SELECT *
-FROM tb_ilbong
-WHERE code='005930'
-ORDER BY date DESC`;
+    setSampleSql("SELECT *\nFROM tb_ilbong\nWHERE code='005930'\nORDER BY date DESC");
 }
-
 function sampleHoga(){
-    document.getElementById("sql").value =
-`SELECT *
-FROM tb_hoga
-WHERE code='005930'`;
+    setSampleSql("SELECT *\nFROM tb_hoga\nWHERE code='005930'");
+}
+function sampleFin(){
+    setSampleSql('SELECT *\nFROM tb_naver_fin\nWHERE "코드"=\'005930\'');
 }
 
-function sampleFin(){
-    document.getElementById("sql").value =
-`SELECT *
-FROM tb_naver_fin
-WHERE "코드"='005930'`;
+function resetSql(){
+    const tab = getActiveTab();
+    tab.sql = "SELECT * FROM tb_kospi";
+    tab.resultData = null;
+    tab.resultHtml = "";
+    tab.loading = false;
+    tab.loadingText = "";
+    tab.requestId = null;
+    tab.searchText = "";
+    renderWorkspace();
+    saveTabs();
 }
+
+function escapeHtml(value){
+    return String(value ?? "")
+        .replace(/&/g,"&amp;")
+        .replace(/</g,"&lt;")
+        .replace(/>/g,"&gt;")
+        .replace(/"/g,"&quot;")
+        .replace(/'/g,"&#039;");
+}
+function escapeAttribute(value){
+    return escapeHtml(value).replace(/`/g,"&#096;");
+}
+
+window.addTab = addTab;
+window.switchTab = switchTab;
+window.closeTab = closeTab;
+window.runSql = runSql;
+window.cancelSql = cancelSql;
+window.sampleKospi = sampleKospi;
+window.sampleIlbong = sampleIlbong;
+window.sampleHoga = sampleHoga;
+window.sampleFin = sampleFin;
+window.formatSql = formatSql;
+window.downloadCsv = downloadCsv;
+window.searchResults = searchResults;
+window.sortResult = sortResult;
+window.toggleResultRow = toggleResultRow;
+window.toggleAllRows = toggleAllRows;
+window.showCopyMenu = showCopyMenu;
+window.copySelectedRows = copySelectedRows;
+window.resetSql = resetSql;
+
+loadTabs();
+renderAll();
+loadSchema();
 </script>
 
 </body>
 </html>
-

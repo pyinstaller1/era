@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>데이터 수집</title>
+
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+            background: #f4f6f9;
+            color: #202938;
+        }
+
+        * { box-sizing: border-box; }
+
+        body { margin: 0; padding: 32px 18px; }
+
+        .container {
+            width: min(1500px, 100%);
+            margin: 0 auto;
+        }
+
+        .collect-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            align-items: start;
+        }
+
+        .collect-column { min-width: 0; }
+
+        h1 { margin: 0 0 8px; font-size: 25px; }
+
+        .description {
+            margin: 0 0 24px;
+            color: #687386;
+            font-size: 14px;
+        }
+
+        .section-title {
+            margin: 28px 0 12px;
+            font-size: 19px;
+        }
+
+        .db-status {
+            min-height: 32px;
+            margin: 7px 0 0;
+            color: #64748b;
+            font-size: 11px;
+            line-height: 1.45;
+        }
+
+        .db-status strong { color: #1d4ed8; }
+        .db-status .db-detail { margin-left: 18px; }
+
+        .panel {
+            background: #fff;
+            border: 1px solid #e1e6ed;
+            border-radius: 12px;
+            padding: 14px;
+            box-shadow: 0 3px 12px rgba(20, 35, 55, .04);
+        }
+
+        .controls {
+            display: flex;
+            align-items: end;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .field {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .field-unit {
+            font-size: 14px;
+            color: #4b5667;
+        }
+
+        input {
+            width: 105px;
+            min-width: 0;
+            height: 38px;
+            padding: 0 11px;
+            border: 1px solid #cbd3de;
+            border-radius: 7px;
+            font-size: 15px;
+        }
+
+        button {
+            height: 40px;
+            padding: 0 10px;
+            border: 0;
+            border-radius: 7px;
+            background: #2563eb;
+            color: white;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        button:disabled { opacity: .5; cursor: not-allowed; }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin: 0 0 8px;
+        }
+
+        .status { font-size: 13px; font-weight: 700; }
+
+        .percent {
+            font-size: 13px;
+            color: #526174;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .progress-track {
+            height: 8px;
+            background: #e8edf4;
+            border-radius: 20px;
+            overflow: hidden;
+        }
+
+        .progress-bar {
+            height: 100%;
+            width: 0;
+            background: #2563eb;
+            border-radius: inherit;
+            transition: width .2s ease;
+        }
+
+        .fin-panel .progress-bar { background: #059669; }
+        .jisu-panel .progress-bar { background: #7c3aed; }
+        .macro-panel .progress-bar { background: #d97706; }
+        .collect-column { min-width: 0; }
+        .log { height: 300px; font-size: 12px; padding: 10px; }
+
+        .log-title {
+            margin: 22px 0 9px;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        .log {
+            height: 300px;
+            overflow-y: auto;
+            padding: 13px 15px;
+            margin: 0;
+            background: #263449;
+            color: #E2E8F0;
+            border-radius: 8px;
+            font: 13px/1.65 Consolas, "Courier New", monospace;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .error { color: #FCA5A5; }
+        .success { color: #86EFAC; }
+
+        @media (max-width: 1200px) {
+            .collect-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 650px) {
+            .collect-grid { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 560px) {
+            body { padding: 18px 10px; }
+            .panel { padding: 16px; }
+            input { width: 100%; }
+            .field { flex: 1; }
+        }
+    </style>
+</head>
+
+<body>
+<div class="container">
+    <div class="collect-grid">
+      <div class="collect-column">
+        <!-- 일봉 데이터 수집 -->
+
+        <section class="panel">
+        <div class="controls">
+            <div class="field">
+                <input id="days" type="number" min="1" max="500" step="1" value="500" aria-label="수집 일수">
+                <span class="field-unit">일</span>
+            </div>
+            <button id="ilbongStartBtn" type="button">일봉 수집 시작</button>
+        </div>
+        <div id="ilbongDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
+
+        <div class="status-row">
+            <span id="ilbongStatus" class="status">대기 중</span>
+            <span id="ilbongPercent" class="percent">0%</span>
+        </div>
+        <div class="progress-track">
+            <div id="ilbongProgressBar" class="progress-bar"></div>
+        </div>
+
+        <div class="log-title">일봉 실시간 수집 로그</div>
+        <div id="ilbongLog" class="log" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <div class="collect-column">
+        <!-- 재무정보 수집 -->
+
+        <section class="panel fin-panel">
+        <div class="controls">
+            <button id="finStartBtn" type="button">재무정보 수집 시작</button>
+        </div>
+        <div id="finDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
+
+        <div class="status-row">
+            <span id="finStatus" class="status">대기 중</span>
+            <span id="finPercent" class="percent">0%</span>
+        </div>
+        <div class="progress-track">
+            <div id="finProgressBar" class="progress-bar"></div>
+        </div>
+
+        <div class="log-title">재무정보 실시간 수집 로그</div>
+        <div id="finLog" class="log" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <div class="collect-column">
+        <section class="panel jisu-panel">
+            <div class="controls">
+                <div class="field">
+                    <input id="jisuDays" type="number" min="1" max="500" step="1" value="500" aria-label="지수 수집 일수">
+                    <span class="field-unit">일</span>
+                </div>
+                <button id="jisuStartBtn" type="button">지수 수집 시작</button>
+            </div>
+            <div id="jisuDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
+            <div class="status-row">
+                <span id="jisuStatus" class="status">대기 중</span>
+                <span id="jisuPercent" class="percent">0%</span>
+            </div>
+            <div class="progress-track"><div id="jisuProgressBar" class="progress-bar"></div></div>
+            <div class="log-title">지수 실시간 수집 로그</div>
+            <div id="jisuLog" class="log" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <div class="collect-column">
+        <section class="panel macro-panel">
+            <div class="controls">
+                <div class="field">
+                    <input id="macroDays" type="number" min="1" max="5000" step="1" value="500" aria-label="지표 수집 일수">
+                    <span class="field-unit">일</span>
+                </div>
+                <button id="macroStartBtn" type="button">지표 수집 시작</button>
+            </div>
+            <div id="macroDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
+            <div class="status-row">
+                <span id="macroStatus" class="status">대기 중</span>
+                <span id="macroPercent" class="percent">0%</span>
+            </div>
+            <div class="progress-track"><div id="macroProgressBar" class="progress-bar"></div></div>
+            <div class="log-title">지표 실시간 수집 로그</div>
+            <div id="macroLog" class="log" aria-live="polite"></div>
+        </section>
+      </div>
+    </div>
+</div>
+
+<script>
+(() => {
+    // --------------------------------------------------------
+    // 공통 함수
+    // --------------------------------------------------------
+    function appendLog(element, message, type = "") {
+        const line = document.createElement("div");
+        if (type) line.className = type;
+
+        line.textContent = message;
+        element.appendChild(line);
+
+        while (element.children.length > 500) {
+            element.removeChild(element.firstChild);
+        }
+
+        element.scrollTop = element.scrollHeight;
+    }
+
+    function renderDbRows(element, rows, type) {
+        if (!Array.isArray(rows) || rows.length === 0) {
+            element.textContent = "DB 저장 현황이 없습니다.";
+            return;
+        }
+
+        element.replaceChildren();
+
+        if (type === "fin") {
+            // 종목별 목록 대신 전체 재무정보 현황을 한 줄로만 표시
+            const validDates = rows
+                .map(item => item.updated_at)
+                .filter(Boolean)
+                .map(value => new Date(value))
+                .filter(date => !Number.isNaN(date.getTime()));
+
+            const latestDate = validDates.length
+                ? new Date(Math.max(...validDates.map(date => date.getTime())))
+                : null;
+
+            const dateText = latestDate
+                ? `${String(latestDate.getMonth() + 1).padStart(2, "0")}-${String(latestDate.getDate()).padStart(2, "0")}`
+                : "정보 없음";
+
+            const line = document.createElement("div");
+            line.textContent = `재무정보 저장 종목 ${rows.length.toLocaleString("ko-KR")}개 · 최종 갱신 ${dateText}`;
+            element.appendChild(line);
+            return;
+        }
+
+        rows.forEach(item => {
+            const line = document.createElement("div");
+            const name = document.createElement("strong");
+            name.textContent = item.name || item.code || "종목";
+
+            const detail = document.createElement("span");
+            detail.textContent =
+                ` (${Number(item.row_count || 0).toLocaleString("ko-KR")}일치)` +
+                ` ${item.last_date || "정보 없음"}`;
+
+            detail.className = "db-detail";
+            line.append(name, detail);
+            element.appendChild(line);
+        });
+    }
+
+    async function fetchDbStatus(url, element, type) {
+        try {
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+            const result = await response.json();
+            renderDbRows(element, result.data, type);
+        } catch (error) {
+            element.textContent = "DB 저장 현황 조회 실패";
+            console.error(error);
+        }
+    }
+
+    // --------------------------------------------------------
+    // 일봉 수집
+    // --------------------------------------------------------
+    const ilbong = {
+        button: document.getElementById("ilbongStartBtn"),
+        days: document.getElementById("days"),
+        status: document.getElementById("ilbongStatus"),
+        percent: document.getElementById("ilbongPercent"),
+        bar: document.getElementById("ilbongProgressBar"),
+        log: document.getElementById("ilbongLog"),
+        dbStatus: document.getElementById("ilbongDbStatus"),
+        stream: null,
+        total: 0,
+        completed: 0,
+        restartRequested: false
+    };
+
+    function setIlbongProgress(done, all) {
+        ilbong.completed = Math.max(0, Number(done) || 0);
+        ilbong.total = Math.max(0, Number(all) || 0);
+
+        const percent = ilbong.total > 0
+            ? Math.min(100, Math.round(ilbong.completed / ilbong.total * 100))
+            : 0;
+
+        ilbong.percent.textContent = percent + "%";
+        ilbong.bar.style.width = percent + "%";
+    }
+
+    function closeIlbongStream() {
+        if (ilbong.stream) {
+            ilbong.stream.close();
+            ilbong.stream = null;
+        }
+    }
+
+    function connectIlbongStream() {
+        closeIlbongStream();
+
+        return new Promise((resolve, reject) => {
+            const source = new EventSource("/api/collect/ilbong/stream");
+            ilbong.stream = source;
+
+            source.onopen = () => resolve();
+
+            source.onerror = () => {
+                if (ilbong.stream === source) {
+                    reject(new Error("일봉 실시간 로그 연결에 실패했습니다."));
+                }
+            };
+
+            source.onmessage = event => {
+                let message;
+                try {
+                    message = JSON.parse(event.data);
+                } catch {
+                    message = event.data;
+                }
+                message = String(message);
+
+                if (message.startsWith("시작 순번:")) return;
+
+                if (message.includes("재시작 요청 접수")) {
+                    ilbong.restartRequested = true;
+                    appendLog(ilbong.log, message);
+                    ilbong.status.textContent = "새 수집 작업 예약";
+                    return;
+                }
+
+                const totalMatch = message.match(/수집 대상:\s*(\d+)\s*개/);
+                if (totalMatch) {
+                    setIlbongProgress(ilbong.completed, Number(totalMatch[1]));
+                }
+
+                const itemMatch = message.match(/^\[(\d+)\/(\d+)\]\s*\[([^\]]+)\]\s*(.*)$/);
+                if (itemMatch) {
+                    const current = Number(itemMatch[1]);
+                    const total = Number(itemMatch[2]);
+                    ilbong.status.textContent = `수집 중 (${current}/${total})`;
+                    setIlbongProgress(current, total);
+                }
+
+                appendLog(ilbong.log, message);
+
+                if (message.includes("일봉 수집 시작")) {
+                    ilbong.status.textContent = "수집 준비 중";
+                }
+
+                if (message.includes("일봉 수집 완료")) {
+                    ilbong.status.textContent = "수집 완료";
+                    if (ilbong.total) setIlbongProgress(ilbong.total, ilbong.total);
+                    ilbong.button.disabled = false;
+                    ilbong.restartRequested = false;
+                    closeIlbongStream();
+                    fetchDbStatus("/api/collect/ilbong/db-status", ilbong.dbStatus, "ilbong");
+                } else if (message.includes("수집 중단")) {
+                    if (ilbong.restartRequested) {
+                        ilbong.status.textContent = "새 수집 작업 대기 중";
+                        return;
+                    }
+                    ilbong.status.textContent = "수집 중단";
+                    ilbong.button.disabled = false;
+                    closeIlbongStream();
+                } else if (message.startsWith("수집 오류:")) {
+                    ilbong.status.textContent = "오류 발생";
+                    ilbong.button.disabled = false;
+                    closeIlbongStream();
+                }
+            };
+        });
+    }
+
+    ilbong.button.addEventListener("click", async () => {
+        const days = Number(ilbong.days.value);
+
+        if (!Number.isInteger(days) || days < 1 || days > 500) {
+            alert("수집 일수는 1~500 사이의 정수로 입력하세요.");
+            ilbong.days.focus();
+            return;
+        }
+
+        ilbong.button.disabled = true;
+        ilbong.status.textContent = "시작 요청 중";
+        setIlbongProgress(0, 0);
+        ilbong.log.textContent = "";
+
+        try {
+            await connectIlbongStream();
+
+            const response = await fetch("/api/collect/ilbong/start", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ days })
+            });
+
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.detail || data.message || `HTTP ${response.status}`);
+            }
+
+            ilbong.restartRequested = Boolean(data.queued);
+            if (data.message) appendLog(ilbong.log, data.message, "success");
+
+            ilbong.status.textContent = ilbong.restartRequested
+                ? "새 수집 작업 예약"
+                : "수집 시작";
+        } catch (error) {
+            ilbong.status.textContent = "시작 실패";
+            appendLog(ilbong.log, `시작 오류: ${error.message}`, "error");
+            ilbong.button.disabled = false;
+            closeIlbongStream();
+        }
+    });
+
+    // --------------------------------------------------------
+    // 재무정보 수집
+    // --------------------------------------------------------
+    const fin = {
+        button: document.getElementById("finStartBtn"),
+        status: document.getElementById("finStatus"),
+        percent: document.getElementById("finPercent"),
+        bar: document.getElementById("finProgressBar"),
+        log: document.getElementById("finLog"),
+        dbStatus: document.getElementById("finDbStatus"),
+        stream: null,
+        total: 0,
+        completed: 0,
+        success: 0,
+        failed: 0
+    };
+
+    function setFinProgress(done, all, success = fin.success, failed = fin.failed) {
+        fin.completed = Math.max(0, Number(done) || 0);
+        fin.total = Math.max(0, Number(all) || 0);
+        fin.success = Math.max(0, Number(success) || 0);
+        fin.failed = Math.max(0, Number(failed) || 0);
+
+        const percent = fin.total > 0
+            ? Math.min(100, Math.round(fin.completed / fin.total * 100))
+            : 0;
+
+        fin.percent.textContent = `${percent}%`;
+        fin.bar.style.width = `${percent}%`;
+    }
+
+    function closeFinStream() {
+        if (fin.stream) {
+            fin.stream.close();
+            fin.stream = null;
+        }
+    }
+
+    function connectFinStream() {
+        closeFinStream();
+
+        return new Promise((resolve, reject) => {
+            const source = new EventSource("/api/collect/fin/stream");
+            fin.stream = source;
+
+            source.onopen = () => resolve();
+
+            source.onerror = () => {
+                if (fin.stream === source) {
+                    reject(new Error("재무정보 실시간 로그 연결에 실패했습니다."));
+                }
+            };
+
+            source.onmessage = event => {
+                let message;
+                try {
+                    message = JSON.parse(event.data);
+                } catch {
+                    message = event.data;
+                }
+                message = String(message);
+
+                const totalMatch = message.match(/수집 대상:\s*(\d+)\s*개/);
+                if (totalMatch) {
+                    fin.total = Number(totalMatch[1]);
+                    setFinProgress(fin.completed, fin.total);
+                }
+
+                const itemMatch = message.match(/^\[(\d+)\/(\d+)\]\s*\[([^\]]+)\]\s*(.*)$/);
+                if (itemMatch) {
+                    const current = Number(itemMatch[1]);
+                    const total = Number(itemMatch[2]);
+                    fin.status.textContent = `수집 중 (${current}/${total})`;
+                    // 종목 처리 로그가 도착할 때마다 진행률 갱신
+                    setFinProgress(current, total);
+                }
+
+                if (!itemMatch) {
+                    setFinProgress(fin.completed, fin.total);
+                }
+                appendLog(fin.log, message);
+
+                if (message.includes("재무정보 수집 시작")) {
+                    fin.status.textContent = "수집 준비 중";
+                }
+
+                if (message.includes("재무정보 수집 완료")) {
+                    fin.status.textContent = "수집 완료";
+                    if (fin.total) {
+                        setFinProgress(fin.total, fin.total, fin.success, fin.failed);
+                    }
+                    fin.button.disabled = false;
+                    closeFinStream();
+                    fetchDbStatus("/api/collect/fin/db-status", fin.dbStatus, "fin");
+                } else if (message.startsWith("재무정보 수집 오류:")) {
+                    fin.status.textContent = "오류 발생";
+                    fin.button.disabled = false;
+                    closeFinStream();
+                }
+            };
+        });
+    }
+
+    fin.button.addEventListener("click", async () => {
+        fin.button.disabled = true;
+        fin.status.textContent = "시작 요청 중";
+        fin.log.textContent = "";
+        setFinProgress(0, 0, 0, 0);
+
+        try {
+            await connectFinStream();
+
+            const response = await fetch("/api/collect/fin/start", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({})
+            });
+
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.success === false) {
+                throw new Error(data.detail || data.message || `HTTP ${response.status}`);
+            }
+
+            if (data.message) appendLog(fin.log, data.message, "success");
+            fin.status.textContent = "수집 시작";
+        } catch (error) {
+            // 이미 실행 중이면 기존 작업의 SSE 로그에 연결된 상태로 유지한다.
+            if (String(error.message).includes("이미 실행 중")) {
+                fin.status.textContent = "기존 수집 작업 진행 중";
+                return;
+            }
+
+            fin.status.textContent = "시작 실패";
+            appendLog(fin.log, `시작 오류: ${error.message}`, "error");
+            fin.button.disabled = false;
+            closeFinStream();
+        }
+    });
+
+    // --------------------------------------------------------
+    // 지수 수집 (일봉 / 재무정보와 독립)
+    // --------------------------------------------------------
+    const jisu = {
+        button: document.getElementById("jisuStartBtn"),
+        days: document.getElementById("jisuDays"),
+        status: document.getElementById("jisuStatus"),
+        percent: document.getElementById("jisuPercent"),
+        bar: document.getElementById("jisuProgressBar"),
+        log: document.getElementById("jisuLog"),
+        dbStatus: document.getElementById("jisuDbStatus"),
+        stream: null, total: 0, completed: 0
+    };
+
+    function setJisuProgress(done, all) {
+        jisu.completed = Math.max(0, Number(done) || 0);
+        jisu.total = Math.max(0, Number(all) || 0);
+        const percent = jisu.total > 0 ? Math.min(100, Math.round(jisu.completed / jisu.total * 100)) : 0;
+        jisu.percent.textContent = `${percent}%`;
+        jisu.bar.style.width = `${percent}%`;
+    }
+
+    function connectJisuStream() {
+        if (jisu.stream) jisu.stream.close();
+        return new Promise((resolve, reject) => {
+            const source = new EventSource("/api/collect/jisu/stream");
+            jisu.stream = source;
+            let opened = false;
+            const timeout = setTimeout(() => {
+                if (!opened && jisu.stream === source) {
+                    source.close();
+                    jisu.stream = null;
+                    reject(new Error("지수 실시간 로그 연결에 실패했습니다. 서버의 지수 stream API를 확인하세요."));
+                }
+            }, 10000);
+            source.onopen = () => {
+                opened = true;
+                clearTimeout(timeout);
+                resolve();
+            };
+            // EventSource는 일시적인 오류에서 자동 재연결하므로 즉시 실패 처리하지 않는다.
+            source.onerror = () => {
+                if (!opened) return;
+            };
+            source.onmessage = event => {
+                // 서버는 json.dumps()로 문자열을 전송하므로 JSON 문자열을 먼저 해제한다.
+                let message;
+                try {
+                    const parsed = JSON.parse(event.data);
+                    message = typeof parsed === "string" ? parsed : String(parsed);
+                } catch (_) {
+                    message = String(event.data);
+                }
+                const totalMatch = message.match(/수집 대상:\s*(\d+)\s*개/);
+                if (totalMatch) setJisuProgress(jisu.completed, Number(totalMatch[1]));
+                // 현재 지수 로그 형식: [1/11] 코스닥 수집 (500일)
+                const itemMatch = message.match(/^\[(\d+)\/(\d+)\]\s*(.+?)\s*수집(?:\s*\(\d+일\))?$/);
+                if (itemMatch) {
+                    jisu.status.textContent = `수집 중 (${itemMatch[1]}/${itemMatch[2]})`;
+                    // 지수 수집이 시작될 때마다 진행률을 즉시 갱신한다.
+                    setJisuProgress(Number(itemMatch[1]), Number(itemMatch[2]));
+                }
+                appendLog(jisu.log, message);
+                if (message.includes("지수 수집 시작")) jisu.status.textContent = "수집 준비 중";
+                if (message.includes("지수 수집 완료")) {
+                    jisu.status.textContent = "수집 완료";
+                    if (jisu.total) setJisuProgress(jisu.total, jisu.total);
+                    jisu.button.disabled = false; source.close(); jisu.stream = null;
+                    fetchJisuDbStatus();
+                } else if (message.startsWith("지수 수집 오류:")) {
+                    jisu.status.textContent = "오류 발생"; jisu.button.disabled = false; source.close(); jisu.stream = null;
+                }
+            };
+        });
+    }
+
+    async function fetchJisuDbStatus() {
+        try {
+            const response = await fetch("/api/collect/jisu/db-status");
+            const data = await response.json();
+            const date = data.latest_date || "데이터 없음";
+            jisu.dbStatus.textContent = `${data.count || 0}개 지수  ${date}`;
+        } catch (error) { jisu.dbStatus.textContent = "DB 현황 조회 실패"; }
+    }
+
+    jisu.button.addEventListener("click", async () => {
+        const days = Number(jisu.days.value);
+        if (!Number.isInteger(days) || days < 1 || days > 500) { alert("수집 일수는 1~500 사이의 정수로 입력하세요."); jisu.days.focus(); return; }
+        jisu.button.disabled = true; jisu.status.textContent = "시작 요청 중"; jisu.log.textContent = ""; setJisuProgress(0, 0);
+        try {
+            await connectJisuStream();
+            const response = await fetch("/api/collect/jisu/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ days }) });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.success === false) throw new Error(data.detail || data.message || `HTTP ${response.status}`);
+            if (data.message) appendLog(jisu.log, data.message, "success");
+            jisu.status.textContent = "수집 시작";
+        } catch (error) {
+            jisu.status.textContent = "시작 실패"; appendLog(jisu.log, `시작 오류: ${error.message}`, "error");
+            jisu.button.disabled = false; if (jisu.stream) { jisu.stream.close(); jisu.stream = null; }
+        }
+    });
+
+    // --------------------------------------------------------
+    // 지표 수집 (일봉 / 재무정보 / 지수와 독립)
+    // --------------------------------------------------------
+    const macro = {
+        button: document.getElementById("macroStartBtn"),
+        days: document.getElementById("macroDays"),
+        status: document.getElementById("macroStatus"),
+        percent: document.getElementById("macroPercent"),
+        bar: document.getElementById("macroProgressBar"),
+        log: document.getElementById("macroLog"),
+        dbStatus: document.getElementById("macroDbStatus"),
+        stream: null
+    };
+
+    function setMacroProgress(value) {
+        const percent = Math.max(0, Math.min(100, Number(value) || 0));
+        macro.percent.textContent = `${percent}%`;
+        macro.bar.style.width = `${percent}%`;
+    }
+
+    function connectMacroStream() {
+        if (macro.stream) macro.stream.close();
+        return new Promise((resolve, reject) => {
+            const source = new EventSource("/api/collect/macro/stream");
+            macro.stream = source;
+            let opened = false;
+            const timeout = setTimeout(() => {
+                if (!opened && macro.stream === source) {
+                    source.close(); macro.stream = null;
+                    reject(new Error("지표 실시간 로그 연결에 실패했습니다."));
+                }
+            }, 10000);
+            source.onopen = () => { opened = true; clearTimeout(timeout); resolve(); };
+            source.onerror = () => {};
+            source.onmessage = event => {
+                let message;
+                try { const parsed = JSON.parse(event.data); message = typeof parsed === "string" ? parsed : String(parsed); }
+                catch (_) { message = String(event.data); }
+                appendLog(macro.log, message);
+                const progressMatch = message.match(/^진행률:\s*(\d+)%/);
+                const itemMatch = message.match(/^\[(\d+)\/(\d+)\]/);
+                if (itemMatch) {
+                    const current = Number(itemMatch[1]);
+                    const total = Number(itemMatch[2]);
+                    if (total > 0) setMacroProgress(Math.floor((current - 1) / total * 100));
+                }
+                if (progressMatch) setMacroProgress(Number(progressMatch[1]));
+                if (message.includes("지표 수집 시작")) macro.status.textContent = "수집 중";
+                if (message.includes("지표 수집 완료")) {
+                    macro.status.textContent = "수집 완료"; setMacroProgress(100);
+                    macro.button.disabled = false; source.close(); macro.stream = null;
+                    fetchMacroDbStatus();
+                } else if (message.startsWith("지표 수집 오류:")) {
+                    macro.status.textContent = "오류 발생"; macro.button.disabled = false;
+                    source.close(); macro.stream = null;
+                }
+            };
+        });
+    }
+
+    async function fetchMacroDbStatus() {
+        try {
+            const response = await fetch("/api/collect/macro/db-status");
+            const data = await response.json();
+            macro.dbStatus.textContent = `${data.count || 0}개 지표  ${data.latest_date || "데이터 없음"}`;
+        } catch (_) { macro.dbStatus.textContent = "DB 현황 조회 실패"; }
+    }
+
+    macro.button.addEventListener("click", async () => {
+        const days = Number(macro.days.value);
+        if (!Number.isInteger(days) || days < 1 || days > 5000) {
+            alert("수집 일수는 1~5000 사이의 정수로 입력하세요."); macro.days.focus(); return;
+        }
+        macro.button.disabled = true; macro.status.textContent = "시작 요청 중";
+        macro.log.textContent = ""; setMacroProgress(0);
+        try {
+            await connectMacroStream();
+            // 시작 요청 안내를 SSE 로그보다 먼저 한 번만 표시한다.
+            appendLog(macro.log, "지표 수집을 시작했습니다.", "success");
+            const response = await fetch("/api/collect/macro/start", {
+                method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ days })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.success === false) throw new Error(data.detail || data.message || `HTTP ${response.status}`);
+            macro.status.textContent = "수집 시작";
+        } catch (error) {
+            macro.status.textContent = "시작 실패";
+            appendLog(macro.log, `시작 오류: ${error.message}`, "error");
+            macro.button.disabled = false;
+            if (macro.stream) { macro.stream.close(); macro.stream = null; }
+        }
+    });
+
+    // --------------------------------------------------------
+    // 최초 DB 현황 조회
+    // --------------------------------------------------------
+    fetchDbStatus("/api/collect/ilbong/db-status", ilbong.dbStatus, "ilbong");
+    fetchDbStatus("/api/collect/fin/db-status", fin.dbStatus, "fin");
+    fetchJisuDbStatus();
+    fetchMacroDbStatus();
+})();
+</script>
+</body>
+</html>

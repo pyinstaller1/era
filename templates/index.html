@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
@@ -327,7 +327,15 @@
         </div>
         {% endfor %}
 
-        <div style="margin:8px 0 6px 5px; display:flex; gap:5px; align-items:center;">
+        <div style="margin:8px 0 1px 5px; display:flex; gap:5px; align-items:center;">
+            <button type="button" onclick="location.href='/collect'"
+                    onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
+                    style="width:90px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                📡 일봉 수집
+            </button>
+        </div>
+
+        <div style="margin:0px 0 6px 5px; display:flex; gap:5px; align-items:center;">
             <button type="button" onclick="location.href='/fin/view?code='+(currentCode||'005930')+'&name='+encodeURIComponent(currentName||'삼성전자')"
                     onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
                     style="width:90px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;">
@@ -1353,6 +1361,51 @@ function renderIlbongChart(data) {
         pSer.setData(chartData.map(d => ({ time: d.time, value: d['개인'] })));
         iSer.setData(chartData.map(d => ({ time: d.time, value: d['기관'] })));
         fSer.setData(chartData.map(d => ({ time: d.time, value: d['외국인'] })));
+
+        // 호버 시 제목 아래 왼쪽 위 범례에 날짜별 수급값 표시
+        const flowLegend = document.getElementById('flow-legend');
+        const flowDataByTime = new Map(chartData.map(d => [d.time, d]));
+
+        const restoreFlowLegend = () => {
+            flowLegend.innerHTML = `
+                <span style="color:rgb(214,0,0);font-weight:bold;">외국인</span>
+                <span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold;">기관</span>
+                <span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold;">개인</span>
+            `;
+        };
+
+        const formatFlowValue = value => {
+            if (value == null || !Number.isFinite(Number(value))) return '-';
+            return Math.round(Number(value)).toLocaleString('ko-KR');
+        };
+
+        flowChart.subscribeCrosshairMove(param => {
+            if (!param || !param.time || !param.point ||
+                param.point.x < 0 || param.point.y < 0 ||
+                param.point.x > flowContainer.clientWidth ||
+                param.point.y > flowContainer.clientHeight) {
+                restoreFlowLegend();
+                return;
+            }
+
+            const key = typeof param.time === 'string'
+                ? param.time
+                : `${param.time.year}-${String(param.time.month).padStart(2, '0')}-${String(param.time.day).padStart(2, '0')}`;
+            const d = flowDataByTime.get(key);
+
+            if (!d) {
+                restoreFlowLegend();
+                return;
+            }
+
+            const dateLabel = key.slice(5); // 연도 제외: MM-DD
+            flowLegend.innerHTML = `
+                <span style="color:rgb(214,0,0);font-weight:bold;">외국인 ${formatFlowValue(d['외국인'])}</span>
+                <span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold;">기관 ${formatFlowValue(d['기관'])}</span>
+                <span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold;">개인 ${formatFlowValue(d['개인'])}</span>
+                <span style="margin-left:10px;color:#555;font-weight:bold;">${dateLabel}</span>
+            `;
+        });
 
         const zeroLine = flowChart.addSeries(LightweightCharts.LineSeries, {
             color: 'rgba(71, 85, 105, 0.75)',
