@@ -28,13 +28,14 @@ SHOW_RAW_SAMPLE = False
 TOP_N = 20
 
 # ============================================================
-# KIS API 연결 설정 (ilbong.py와 동일한 key.CONFIG 구조)
+# KIS API 연결 설정 (계좌별 key.CONFIG 구조)
 # ============================================================
-KIS_MODE = "paper"
-BASE_URL = CONFIG[KIS_MODE]["URL"].rstrip("/")
-APP_KEY = CONFIG[KIS_MODE]["APP_KEY"]
-APP_SECRET = CONFIG[KIS_MODE]["APP_SECRET"]
-TOKEN_FILE = Path(f"token_{KIS_MODE}.json")
+KIS_ACCOUNT_ID = "hantu001"  # 한국투자증권 실전 계좌 1
+ACCOUNT_CONFIG = CONFIG[KIS_ACCOUNT_ID]
+BASE_URL = ACCOUNT_CONFIG["URL"].rstrip("/")
+APP_KEY = ACCOUNT_CONFIG["APP_KEY"]
+APP_SECRET = ACCOUNT_CONFIG["APP_SECRET"]
+TOKEN_FILE = Path(f"token_{KIS_ACCOUNT_ID}.json")
 TOKEN = None
 
 HOGA_PATH = "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn"

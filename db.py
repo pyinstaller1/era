@@ -10,7 +10,14 @@ DB_HOST = "127.0.0.1"
 DB_PORT = 5432
 DB_NAME = "db_ls"
 
-DATABASE_URL = os.environ.get("DATABASE_URL")
+
+DATABASE_URL = os.environ.get("DATABASE_URL") # 렌더는 Neon DB
+
+if not DATABASE_URL:
+    if 1==1: # PC에서 0이면 로컬 DB, 1이면 Neon DB
+        DATABASE_URL = 'postgresql://neondb_owner:npg_9FPhOq8tUscR@ep-fancy-dream-bfqzzcju-pooler.c-5.us-west-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
+
+
 if DATABASE_URL:
     if DATABASE_URL.startswith("postgres://"):
         DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
@@ -25,6 +32,7 @@ else:
         port=DB_PORT,
         database=DB_NAME,
     )
+
 
 engine = create_engine(
     DATABASE_URL,

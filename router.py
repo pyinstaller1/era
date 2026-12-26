@@ -37,6 +37,7 @@ import naver_fin
 import start_kospi
 import theme
 import macro as macro_module
+import account
 
 
 
@@ -102,6 +103,41 @@ def page_gwansim(request: Request):
             "list_kospi": gwansim.get_kospi_stocks(),
         },
     )
+
+
+@router.get("/account", response_class=HTMLResponse)
+def page_account(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="account.html",
+        context={
+            "accounts": account.get_account_list(),
+        },
+    )
+
+
+# ============================================================
+# 계좌 잔고 API
+# ============================================================
+@router.get("/api/account/list")
+def api_get_account_list():
+    return {
+        "success": True,
+        "accounts": account.get_account_list(),
+    }
+
+
+@router.get("/api/account/balance")
+def api_get_account_balance(account_id: str = Query(...)):
+    result = account.get_account_balance(account_id)
+
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=502,
+            detail=result.get("error") or "계좌 잔고 조회에 실패했습니다.",
+        )
+
+    return result
 
 
 # ============================================================

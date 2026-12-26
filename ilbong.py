@@ -12,11 +12,11 @@ from key import CONFIG
 import db as db_mod
 from db import create_tb_ilbong, insert_tb_ilbong, select_tb_kospi_name
 
-
-MODE = "paper"
-BASE_URL = CONFIG[MODE]["URL"]
-APP_KEY = CONFIG[MODE]["APP_KEY"]
-APP_SECRET = CONFIG[MODE]["APP_SECRET"]
+MODE = "hantu001"
+ACCOUNT_CONFIG = CONFIG[MODE]
+BASE_URL = ACCOUNT_CONFIG["URL"].rstrip("/")
+APP_KEY = ACCOUNT_CONFIG["APP_KEY"]
+APP_SECRET = ACCOUNT_CONFIG["APP_SECRET"]
 
 CODE = "005930"
 DAYS = 500
@@ -24,7 +24,7 @@ DAYS = 500
 TOKEN_FILE = Path(f"token_{MODE}.json")
 TOKEN = None
 MARKET_DIV = "UN"
-
+INVESTOR_API_DISABLED = False
 
 API_DAILY = "/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice"
 TR_DAILY = "FHKST03010100"
@@ -41,7 +41,6 @@ TR_SHORT = "FHPST04830000"
 API_INDEX_DAILY = "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice"
 TR_INDEX_DAILY = "FHKUP03500100"
 
-
 TB_ILBONG_COLS = [
     "code", "date",
     "open", "high", "low", "close", "volume",
@@ -53,7 +52,6 @@ TB_ILBONG_COLS = [
     "공매도수량", "공매도대금",
 ]
 
-
 JISU_COLS = [
     "code", "date",
     "open", "high", "low", "close", "volume",
@@ -62,7 +60,6 @@ JISU_COLS = [
     "bol_u", "bol_l", "bol_size", "bol_dolpa",
     "ilmok_a", "ilmok_b", "ilmok_dolpa", "ilmok_yang",
 ]
-
 
 # ============================================================
 # 토큰
@@ -77,10 +74,12 @@ def get_token():
     if TOKEN_FILE.exists():
         saved = json.loads(TOKEN_FILE.read_text(encoding="utf-8"))
 
-        if (
-            saved.get("access_token")
-            and time.time() < saved.get("expires_at", 0) - 60
-        ):
+        try:
+            expires_at = float(saved.get("expires_at", 0) or 0)
+        except (TypeError, ValueError):
+            expires_at = 0
+
+        if saved.get("access_token") and time.time() < expires_at - 60:
             TOKEN = saved["access_token"]
             return TOKEN
 
@@ -113,7 +112,6 @@ def get_token():
 
     return TOKEN
 
-
 # ============================================================
 # API 공통 호출
 # ============================================================
@@ -131,12 +129,7 @@ def kis_get(path, tr_id, params, tr_cont=""):
         "custtype": "P",
     }
 
-    r = requests.get(
-        BASE_URL + path,
-        headers=headers,
-        params=params,
-        timeout=30,
-    )
+    r = requests.get(BASE_URL + path, headers=headers, params=params, timeout=30)
 
     r.raise_for_status()
 
@@ -149,14 +142,7 @@ def kis_get(path, tr_id, params, tr_cont=""):
 
     return data, r.headers
 
-
-def request_with_retry(
-    path,
-    tr_id,
-    params,
-    retries=3,
-    retry_wait=1.0,
-):
+def request_with_retry(path, tr_id, params, retries=3, retry_wait=1.0):
     last_err = None
 
     for attempt in range(retries + 1):
@@ -193,7 +179,6 @@ def request_with_retry(
 
     raise last_err
 
-
 # ============================================================
 # 수집 일수
 # ============================================================
@@ -207,40 +192,22 @@ def resolve_days(days=None):
         val = int(val)
 
     except (TypeError, ValueError):
-        raise ValueError(
-            "수집 일수는 1~500 사이의 정수여야 합니다."
-        )
+        raise ValueError("수집 일수는 1~500 사이의 정수여야 합니다.")
 
     if not 1 <= val <= 500:
-        raise ValueError(
-            "수집 일수는 1~500 사이여야 합니다."
-        )
+        raise ValueError("수집 일수는 1~500 사이여야 합니다.")
 
     return val
 
-
-def resolve_fetch_rows(days=None):
+def resolve_fetch_rows(days=None, extra=0):
     req_days = resolve_days(days)
-
-    return min(
-        max(DAYS, req_days + 150),
-        max(req_days + 150, 200),
-    )
-
+    return req_days + max(0, int(extra))
 
 # ============================================================
 # 일봉 데이터 페이지 수집
 # ============================================================
 
-def fetch_rows_once(
-    path,
-    tr_id,
-    out_key,
-    base_params,
-    date_key,
-    max_rows=None,
-    allow_partial_500=False,
-):
+def fetch_rows_once(path, tr_id, out_key, base_params, date_key, max_rows=None, allow_partial_500=False):
     limit_rows = DAYS if max_rows is None else max(1, int(max_rows))
 
     rows = []
@@ -257,11 +224,7 @@ def fetch_rows_once(
         )
 
         try:
-            data, _ = request_with_retry(
-                path,
-                tr_id,
-                params,
-            )
+            data, _ = request_with_retry(path, tr_id, params)
 
         except requests.HTTPError as e:
 
@@ -335,24 +298,12 @@ def fetch_rows_once(
 
     return df
 
-
-def fetch_rows(
-    path,
-    tr_id,
-    out_key,
-    base_params,
-    date_key,
-    max_rows=None,
-    allow_partial_500=False,
-):
+def fetch_rows(path, tr_id, out_key, base_params, date_key, max_rows=None, allow_partial_500=False):
     df = fetch_rows_once(
         path,
         tr_id,
         out_key,
-        dict(
-            base_params,
-            FID_COND_MRKT_DIV_CODE=MARKET_DIV,
-        ),
+        dict(base_params, FID_COND_MRKT_DIV_CODE=MARKET_DIV),
         date_key,
         max_rows=max_rows,
         allow_partial_500=allow_partial_500,
@@ -364,10 +315,7 @@ def fetch_rows(
             path,
             tr_id,
             out_key,
-            dict(
-                base_params,
-                FID_COND_MRKT_DIV_CODE="J",
-            ),
+            dict(base_params, FID_COND_MRKT_DIV_CODE="J"),
             date_key,
             max_rows=max_rows,
             allow_partial_500=allow_partial_500,
@@ -378,7 +326,6 @@ def fetch_rows(
 
     return df
 
-
 # ============================================================
 # 종목 일봉 API
 # ============================================================
@@ -386,7 +333,7 @@ def fetch_rows(
 def fetch_ilbong_api(code=None, days=None):
     c = str(code or CODE).zfill(6)
 
-    max_rows = resolve_fetch_rows(days)
+    max_rows = resolve_fetch_rows(days, extra=150)
 
     params = {
         "FID_INPUT_ISCD": c,
@@ -395,28 +342,16 @@ def fetch_ilbong_api(code=None, days=None):
         "FID_ORG_ADJ_PRC": "0",
     }
 
-    return fetch_rows(
-        API_DAILY,
-        TR_DAILY,
-        "output2",
-        params,
-        "FID_INPUT_DATE_2",
-        max_rows=max_rows,
-    )
-
+    return fetch_rows(API_DAILY, TR_DAILY, "output2", params, "FID_INPUT_DATE_2", max_rows=max_rows)
 
 # ============================================================
 # 지수 일봉 API
 # ============================================================
 
-def fetch_jisu_api(
-    code="0001",
-    days=None,
-    market_div="U",
-):
+def fetch_jisu_api(code="0001", days=None, market_div="U"):
     c = str(code or "0001")
 
-    limit_rows = resolve_fetch_rows(days)
+    limit_rows = resolve_fetch_rows(days, extra=150)
 
     rows = []
     seen = set()
@@ -433,11 +368,7 @@ def fetch_jisu_api(
             "FID_PERIOD_DIV_CODE": "D",
         }
 
-        data, _ = request_with_retry(
-            API_INDEX_DAILY,
-            TR_INDEX_DAILY,
-            params,
-        )
+        data, _ = request_with_retry(API_INDEX_DAILY, TR_INDEX_DAILY, params)
 
         items = data.get("output2") or []
 
@@ -489,7 +420,6 @@ def fetch_jisu_api(
 
     return df
 
-
 # ============================================================
 # 투자자 / 프로그램 / 공매도
 # ============================================================
@@ -515,7 +445,6 @@ def get_investor(code=None, days=None):
         allow_partial_500=True,
     )
 
-
 def get_program(code=None, days=None):
     c = str(code or CODE).zfill(6)
 
@@ -535,13 +464,7 @@ def get_program(code=None, days=None):
         allow_partial_500=True,
     )
 
-
-def get_short(
-    start_date,
-    end_date,
-    code=None,
-    days=None,
-):
+def get_short(start_date, end_date, code=None, days=None):
     c = str(code or CODE).zfill(6)
 
     max_rows = resolve_fetch_rows(days)
@@ -561,7 +484,6 @@ def get_short(
         allow_partial_500=True,
     )
 
-
 # ============================================================
 # 데이터 변환
 # ============================================================
@@ -574,7 +496,6 @@ def fmt_date(v):
 
     return str(v)
 
-
 def to_num(s):
     return pd.to_numeric(
         s.astype(str)
@@ -582,7 +503,6 @@ def to_num(s):
         .str.strip(),
         errors="coerce",
     )
-
 
 def normalize_date(df, name):
 
@@ -661,7 +581,6 @@ def normalize_date(df, name):
 
     return out
 
-
 # ============================================================
 # RSI / 보조지표 계산
 # ============================================================
@@ -693,15 +612,9 @@ def get_ilbong_rsi(ilbong, tail_n=None):
     u = delta.apply(lambda x: x if x > 0 else 0)
     d = delta.apply(lambda x: -x if x < 0 else 0)
 
-    df["au"] = u.ewm(
-        com=N_rsi - 1,
-        adjust=False,
-    ).mean()
+    df["au"] = u.ewm(com=N_rsi - 1, adjust=False).mean()
 
-    df["ad"] = d.ewm(
-        com=N_rsi - 1,
-        adjust=False,
-    ).mean()
+    df["ad"] = d.ewm(com=N_rsi - 1, adjust=False).mean()
 
     df["rsi14"] = (
         100 * df["au"] / (df["au"] + df["ad"])
@@ -709,22 +622,13 @@ def get_ilbong_rsi(ilbong, tail_n=None):
 
     ema_short, ema_long, signal_n = 12, 26, 9
 
-    df["ema12"] = closes.ewm(
-        span=ema_short,
-        adjust=False,
-    ).mean()
+    df["ema12"] = closes.ewm(span=ema_short, adjust=False).mean()
 
-    df["ema26"] = closes.ewm(
-        span=ema_long,
-        adjust=False,
-    ).mean()
+    df["ema26"] = closes.ewm(span=ema_long, adjust=False).mean()
 
     df["macd"] = df["ema12"] - df["ema26"]
 
-    df["macd9"] = df["macd"].ewm(
-        span=signal_n,
-        adjust=False,
-    ).mean()
+    df["macd9"] = df["macd"].ewm(span=signal_n, adjust=False).mean()
 
     N_bol = 20
 
@@ -742,11 +646,7 @@ def get_ilbong_rsi(ilbong, tail_n=None):
     df["bol_size"] = np.where(
         df["bol_u"].isna(),
         None,
-        np.where(
-            df["bol_width"] > bol_mean * 1.5,
-            "Big",
-            "Small",
-        ),
+        np.where(df["bol_width"] > bol_mean * 1.5, "Big", "Small"),
     )
 
     df["bol_dolpa"] = np.where(
@@ -755,11 +655,7 @@ def get_ilbong_rsi(ilbong, tail_n=None):
         np.where(
             df["close"] > df["bol_u"],
             "상향돌파",
-            np.where(
-                df["close"] < df["bol_l"],
-                "하향돌파",
-                "보통",
-            ),
+            np.where(df["close"] < df["bol_l"], "하향돌파", "보통"),
         ),
     )
 
@@ -783,11 +679,7 @@ def get_ilbong_rsi(ilbong, tail_n=None):
     df["ilmok_yang"] = np.where(
         df["ilmok_a"].isna() | df["ilmok_b"].isna(),
         None,
-        np.where(
-            df["ilmok_a"] > df["ilmok_b"],
-            "양운",
-            "음운",
-        ),
+        np.where(df["ilmok_a"] > df["ilmok_b"], "양운", "음운"),
     )
 
     nan_condition = (
@@ -951,7 +843,6 @@ def get_ilbong_rsi(ilbong, tail_n=None):
 
     return target_ilbong
 
-
 # ============================================================
 # 지수 설정
 # ============================================================
@@ -961,7 +852,6 @@ JISU_TARGETS = (
     "미국반도체", "미국바이오", "미국에너지",
     "한국반도체", "한국바이오", "한국에너지",
 )
-
 
 FOREIGN_FDR_MAP = {
     "나스닥": ("나스닥", "IXIC"),
@@ -987,7 +877,6 @@ FOREIGN_FDR_MAP = {
     "XLE": ("미국에너지", "XLE"),
 }
 
-
 KIS_JISU_MAP = {
     "0001": ("코스피", "0001"),
     "코스피": ("코스피", "0001"),
@@ -1000,17 +889,11 @@ KIS_JISU_MAP = {
     "한국에너지": ("한국에너지", "0021"),
 }
 
-
 # ============================================================
 # 지수 수집
 # ============================================================
 
-def get_jisu(
-    code="all",
-    days=None,
-    market_div="U",
-    save_db=False,
-):
+def get_jisu(code="all", days=None, market_div="U", save_db=False):
     raw = str(code or "all").strip()
 
     req_days = resolve_days(days)
@@ -1021,12 +904,7 @@ def get_jisu(
 
         for target in JISU_TARGETS:
 
-            df_one = get_jisu(
-                code=target,
-                days=req_days,
-                market_div=market_div,
-                save_db=save_db,
-            )
+            df_one = get_jisu(code=target, days=req_days, market_div=market_div, save_db=save_db)
 
             if df_one is not None and not df_one.empty:
                 frames.append(df_one)
@@ -1065,9 +943,7 @@ def get_jisu(
 
         df = pd.DataFrame({
             "code": save_code,
-            "date": pd.to_datetime(
-                hist[dt_col]
-            ).dt.strftime("%Y-%m-%d"),
+            "date": pd.to_datetime(hist[dt_col]).dt.strftime("%Y-%m-%d"),
 
             "open": to_num(hist["Open"]),
             "high": to_num(hist["High"]),
@@ -1098,11 +974,7 @@ def get_jisu(
 
         get_token()
 
-        raw_df = fetch_jisu_api(
-            code=api_code,
-            days=req_days,
-            market_div=market_div,
-        )
+        raw_df = fetch_jisu_api(code=api_code, days=req_days, market_div=market_div)
 
         if raw_df.empty:
             return pd.DataFrame(columns=JISU_COLS)
@@ -1179,27 +1051,16 @@ def get_jisu(
 
     if save_db:
 
-        create_jisu_fn = getattr(
-            db_mod,
-            "create_tb_jisu",
-            None,
-        )
+        create_jisu_fn = getattr(db_mod, "create_tb_jisu", None)
 
-        insert_jisu_fn = getattr(
-            db_mod,
-            "insert_tb_jisu",
-            None,
-        )
+        insert_jisu_fn = getattr(db_mod, "insert_tb_jisu", None)
 
         if callable(create_jisu_fn):
             create_jisu_fn(verbose=False)
 
         if callable(insert_jisu_fn):
 
-            ok = insert_jisu_fn(
-                out,
-                verbose=False,
-            )
+            ok = insert_jisu_fn(out, verbose=False)
 
             print(
                 f"[DB] {save_code}: {ok} ({len(out)}행)"
@@ -1207,19 +1068,11 @@ def get_jisu(
 
     return out
 
-
 # ============================================================
 # 일봉 + 투자자 + 프로그램 + 공매도 병합
 # ============================================================
 
-def merge_by_date(
-    ilbong,
-    investor=None,
-    program=None,
-    short=None,
-    code=None,
-    days=None,
-):
+def merge_by_date(ilbong, investor=None, program=None, short=None, code=None, days=None):
     c = str(code or CODE).zfill(6)
 
     req_days = resolve_days(days)
@@ -1279,11 +1132,7 @@ def merge_by_date(
         normalized = normalize_date(other, name)
 
         if not normalized.empty:
-            df = df.merge(
-                normalized,
-                on="date",
-                how="left",
-            )
+            df = df.merge(normalized, on="date", how="left")
 
     for col in TB_ILBONG_COLS:
         if col not in df.columns:
@@ -1302,120 +1151,98 @@ def merge_by_date(
 
     return pd.DataFrame(rows)[TB_ILBONG_COLS]
 
+def restore_investor_from_db(df, code):
+    investor_cols = ["개인", "외국인", "기관", "연기금", "사모펀드"]
+    if df.empty:
+        return df
+
+    select_fn = getattr(db_mod, "select_tb_ilbong", None)
+    if not callable(select_fn):
+        for col in investor_cols:
+            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+        return df
+
+    try:
+        rows = select_fn(str(code).zfill(6), start_date=df["date"].min(), end_date=df["date"].max())
+    except Exception:
+        rows = []
+
+    if rows:
+        old = pd.DataFrame(rows)
+        if "date" in old.columns:
+            old["date"] = old["date"].map(fmt_date)
+            old = old.drop_duplicates(subset=["date"], keep="last")
+            keep_cols = ["date"] + [c for c in investor_cols if c in old.columns]
+            old = old[keep_cols]
+            df = df.merge(old, on="date", how="left", suffixes=("", "_old"))
+
+            for col in investor_cols:
+                old_col = f"{col}_old"
+                if old_col in df.columns:
+                    df[col] = df[col].where(df[col].notna(), df[old_col])
+                    df.drop(columns=[old_col], inplace=True)
+
+    for col in investor_cols:
+        df[col] = pd.to_numeric(df[col], errors="coerce").fillna(0)
+
+    return df
+
 
 # ============================================================
 # 종목 일봉 저장
 # ============================================================
 
-def set_ilbong(
-    code=None,
-    name="",
-    days=None,
-    save_db=True,
-):
+def set_ilbong(code=None, name="", days=None, save_db=True):
+    global INVESTOR_API_DISABLED
+
     c = str(code or CODE).zfill(6)
-
     req_days = resolve_days(days)
-
-    ilbong = fetch_ilbong_api(
-        c,
-        days=req_days,
-    )
+    ilbong = fetch_ilbong_api(c, days=req_days)
 
     if ilbong.empty:
-        return (
-            pd.DataFrame(columns=TB_ILBONG_COLS),
-            "일봉 0건 (일봉오류)",
-        )
-
-    start_date = ilbong.iloc[-1]["stck_bsop_date"]
-    end_date = ilbong.iloc[0]["stck_bsop_date"]
+        return pd.DataFrame(columns=TB_ILBONG_COLS), "일봉 0건 (일봉오류)"
 
     investor = pd.DataFrame()
     program = pd.DataFrame()
     short = pd.DataFrame()
-
     errs = []
 
-    with ThreadPoolExecutor(max_workers=3) as ex:
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        futures = {}
+        if not INVESTOR_API_DISABLED:
+            futures["investor"] = ex.submit(get_investor, c, req_days)
+        futures["program"] = ex.submit(get_program, c, req_days)
 
-        f_inv = ex.submit(
-            get_investor,
-            c,
-            req_days,
-        )
-
-        f_pgm = ex.submit(
-            get_program,
-            c,
-            req_days,
-        )
-
-        f_sht = ex.submit(
-            get_short,
-            start_date,
-            end_date,
-            c,
-            req_days,
-        )
-
-        for label, fut, attr in [
-            ("투자자오류", f_inv, "inv"),
-            ("프로그램오류", f_pgm, "pgm"),
-            ("공매도오류", f_sht, "sht"),
-        ]:
-
+        for key, fut in futures.items():
             try:
                 val = fut.result()
-
-                if attr == "inv":
+                if key == "investor":
                     investor = val
-
-                elif attr == "pgm":
-                    program = val
-
                 else:
-                    short = val
-
+                    program = val
                 if getattr(val, "attrs", {}).get("had_error"):
-                    errs.append(label)
+                    errs.append(f"{key}오류")
+            except Exception as e:
+                errs.append(f"{key}오류")
+                if key == "investor" and "OPSQ2001" in str(e):
+                    INVESTOR_API_DISABLED = True
 
-            except Exception:
-                errs.append(label)
+    result = merge_by_date(ilbong, investor, program, short, code=c, days=req_days)
 
-    result = merge_by_date(
-        ilbong,
-        investor,
-        program,
-        short,
-        code=c,
-        days=req_days,
-    )
+    if INVESTOR_API_DISABLED or any(x.startswith("investor") for x in errs):
+        result = restore_investor_from_db(result, c)
 
     if not result.empty and save_db:
-        insert_tb_ilbong(
-            result,
-            verbose=False,
-        )
+        insert_tb_ilbong(result, verbose=False)
 
-    msg = (
-        f"{len(result)}행"
-        + (f" ({', '.join(errs)})" if errs else "")
-    )
-
+    msg = f"{len(result)}행" + (f" ({', '.join(errs)})" if errs else "")
     return result, msg
-
 
 # ============================================================
 # DB 조회 또는 수집
 # ============================================================
 
-def get_ilbong(
-    code=None,
-    days=None,
-    refresh=False,
-    save_db=True,
-):
+def get_ilbong(code=None, days=None, refresh=False, save_db=True):
     c = str(code or CODE).zfill(6)
 
     req_days = resolve_days(days)
@@ -1423,19 +1250,12 @@ def get_ilbong(
     if save_db:
         create_tb_ilbong(verbose=False)
 
-    select_fn = getattr(
-        db_mod,
-        "select_tb_ilbong",
-        None,
-    )
+    select_fn = getattr(db_mod, "select_tb_ilbong", None)
 
     if not refresh and callable(select_fn):
 
         try:
-            rows = select_fn(
-                c,
-                limit=req_days,
-            )
+            rows = select_fn(c, limit=req_days)
 
             if rows:
 
@@ -1455,14 +1275,9 @@ def get_ilbong(
         except Exception:
             pass
 
-    result, _ = set_ilbong(
-        c,
-        days=req_days,
-        save_db=save_db,
-    )
+    result, _ = set_ilbong(c, days=req_days, save_db=save_db)
 
     return result
-
 
 # ============================================================
 # 전체 수집 대상 조회
@@ -1483,19 +1298,14 @@ def get_target_codes():
         for row in rows
     ]
 
-
 # ============================================================
 # 전체 일봉 수집
 # ============================================================
 
-def main(
-    codes=None,
-    save_db=True,
-    save_csv=True,
-    days=None,
-    start_index=1,
-    progress_callback=None,
-):
+def main(codes=None, save_db=True, save_csv=True, days=None, start_index=1, progress_callback=None):
+    global INVESTOR_API_DISABLED
+    INVESTOR_API_DISABLED = False
+
     """
     전체 일봉 수집.
 
@@ -1514,14 +1324,10 @@ def main(
         start_index = int(start_index)
 
     except (TypeError, ValueError):
-        raise ValueError(
-            "시작 순번은 정수여야 합니다."
-        )
+        raise ValueError("시작 순번은 정수여야 합니다.")
 
     if start_index < 1:
-        raise ValueError(
-            "시작 순번은 1 이상이어야 합니다."
-        )
+        raise ValueError("시작 순번은 1 이상이어야 합니다.")
 
     if save_db:
         create_tb_ilbong(verbose=False)
@@ -1535,14 +1341,10 @@ def main(
     total = len(codes)
 
     if total == 0:
-        raise RuntimeError(
-            "tb_kospi에 수집할 종목이 없습니다."
-        )
+        raise RuntimeError("tb_kospi에 수집할 종목이 없습니다.")
 
     if start_index > total + 1:
-        raise ValueError(
-            f"시작 순번은 1~{total + 1} 범위여야 합니다."
-        )
+        raise ValueError(f"시작 순번은 1~{total + 1} 범위여야 합니다.")
 
     get_token()
 
@@ -1560,17 +1362,14 @@ def main(
 
         c = str(code).zfill(6)
 
-        print(
-            f"[{i}/{total}] [{c}] {name} ({req_days}일)",
-            flush=True,
-        )
+        print(f"[{i}/{total}] [{c}] {name} ({req_days}일)", flush=True)
 
-        df, msg = set_ilbong(
-            c,
-            name=name,
-            days=req_days,
-            save_db=save_db,
-        )
+        try:
+            df, msg = set_ilbong(c, name=name, days=req_days, save_db=save_db)
+        except Exception:
+            print(f"\\n[일봉 수집 오류] 종목: {c} {name}", flush=True)
+            traceback.print_exc()
+            raise
 
         if not df.empty:
             dfs.append(df)
@@ -1589,21 +1388,14 @@ def main(
             })
 
     result = (
-        pd.concat(
-            dfs,
-            ignore_index=True,
-        )
+        pd.concat(dfs, ignore_index=True)
         if dfs
         else pd.DataFrame(columns=TB_ILBONG_COLS)
     )
 
     if save_csv:
 
-        result.to_csv(
-            "ilbong_300.csv",
-            index=False,
-            encoding="utf-8-sig",
-        )
+        result.to_csv("ilbong_300.csv", index=False, encoding="utf-8-sig")
 
     print(
         f"완료 ({time.time() - t0:.1f}초) | 총 {len(result)}행",
@@ -1611,7 +1403,6 @@ def main(
     )
 
     return result
-
 
 # ============================================================
 # 직접 실행
