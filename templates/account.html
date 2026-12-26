@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>계좌 관리</title>
+<style>
+:root{font-family:"Malgun Gothic",Arial,sans-serif;color:#202938;background:#f3f6fa;font-size:14px}
+*{box-sizing:border-box}
+body{margin:0;min-width:1100px}
+.topbar{height:54px;background:#17283f;color:#fff;display:flex;align-items:center;padding:0 18px;gap:18px}
+.topbar strong{font-size:18px}.topbar span{color:#cbd5e1;font-size:12px}
+.page{padding:12px;display:grid;grid-template-columns:minmax(360px,1.08fr) minmax(430px,1.2fr) minmax(250px,.72fr);gap:12px;align-items:start}
+.panel{background:#fff;border:1px solid #d9e1eb;border-radius:7px;overflow:hidden;min-width:0}
+.panel-title{min-height:40px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-weight:700}
+.panel-body{padding:12px}
+.account-select{display:flex;gap:7px;align-items:center;margin-bottom:10px}
+select,button,input{font:inherit;border:1px solid #cbd5e1;border-radius:4px;padding:7px 9px;background:#fff;color:#202938}
+select{min-width:0}button{cursor:pointer;background:#f8fafc}button:hover{background:#edf3f9}button:disabled{cursor:not-allowed;opacity:.5}
+.refresh{white-space:nowrap}.updated{font-size:11px;color:#64748b;margin:0 0 9px}
+.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:12px}
+.metric{border:1px solid #e2e8f0;border-radius:5px;padding:8px 7px;min-width:0}
+.metric .label{font-size:11px;color:#64748b;margin-bottom:5px}.metric .value{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.section-label{font-weight:700;margin:13px 0 7px}
+.table-wrap{overflow:auto;max-height:calc(100vh - 330px);min-height:180px;border:1px solid #e2e8f0;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}th,td{border-bottom:1px solid #e8edf3;padding:7px 6px;text-align:right;font-variant-numeric:tabular-nums}th{position:sticky;top:0;background:#f1f5f9;color:#475569;font-weight:600;z-index:1}td.name,th.name{text-align:left}tbody tr{cursor:pointer}tbody tr:hover{background:#f8fbff}tbody tr.selected{background:#eaf2ff}.stock-name{font-weight:700}.sub{display:block;color:#64748b;font-size:10px;margin-top:3px}.positive{color:#dc2626}.negative{color:#2563eb}.empty{text-align:center;color:#94a3b8;padding:28px 8px}
+.bottom-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:10px}.bottom-actions button{font-size:11px;padding:9px 3px}
+/* 세 번째 영역: 일봉 차트 및 주문 관리 */
+.daily-chart{height:290px;position:relative;background:#fff}
+.chart-placeholder{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;color:#94a3b8;font-size:12px;line-height:1.7;background:linear-gradient(#fff,#fbfcfe)}
+.order-manage{margin-top:12px}
+.manage-tabs{display:flex;border-bottom:1px solid #e2e8f0}
+.manage-tabs button{flex:1;border:0;border-radius:0;padding:10px 6px;font-weight:600;background:#f8fafc;color:#64748b}
+.manage-tabs button.active{background:#fff;color:#1d4ed8;border-bottom:2px solid #1d4ed8}
+.manage-table-wrap{height:190px;overflow:auto}
+.manage-table{font-size:11px}
+.manage-table th,.manage-table td{padding:7px 5px}
+.manage-table tbody tr{cursor:pointer}
+.manage-table tbody tr.selected{background:#eaf2ff}
+.selected-order-info{padding:9px 10px;border-top:1px solid #e2e8f0;color:#64748b;font-size:11px;line-height:1.5}
+.modify-fields{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:9px 10px 5px}
+.modify-fields .price-field{grid-column:1/-1}
+.modify-fields label{display:block;color:#64748b;font-size:10px;margin-bottom:4px}
+.modify-fields input{width:100%;min-width:0;height:32px;font-size:12px}
+.manage-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:8px 10px 10px}
+.manage-actions button{font-weight:700}
+.modify-button{background:#1d4ed8;color:#fff;border-color:#1d4ed8}
+.cancel-button{background:#2563eb;color:#fff;border-color:#2563eb}
+/* 가운데 호가·체결 */
+.stock-search{position:relative;margin-bottom:10px}.stock-search input{width:100%;height:36px}.stock-search small{display:block;color:#64748b;font-size:10px;margin-top:4px}
+.center-grid{display:grid;grid-template-columns:minmax(0,7fr) minmax(125px,3fr);gap:8px;align-items:start}
+.quote-box,.trade-box,.order-box,.detail-box{border:1px solid #e2e8f0;border-radius:5px;overflow:hidden;min-width:0}.sub-title{padding:8px 10px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-weight:700}
+.quote-table{width:100%;table-layout:fixed}.quote-table th,.quote-table td{padding:7px 6px}.quote-table td:first-child{text-align:left;color:#64748b;width:32%}.quote-table td:nth-child(2){width:38%;font-weight:700}.quote-table td:last-child{width:30%;color:#64748b}
+.quote-table tr.ask{background:#fff7f7}.quote-table tr.bid{background:#f5f8ff}.quote-table tr.ask td:nth-child(2){color:#2563eb}.quote-table tr.bid td:nth-child(2){color:#dc2626}.quote-table tr.price-row{cursor:pointer}.quote-table tr.price-row:hover{filter:brightness(.96)}
+.quote-help{padding:7px 8px;color:#64748b;font-size:10px;line-height:1.45;border-top:1px solid #eef2f6}
+.trade-list{height:300px;overflow:auto}.trade-list table{font-size:11px}.trade-list th{position:static;padding:7px 3px}.trade-list td{padding:7px 3px}.trade-list th:first-child,.trade-list td:first-child{text-align:center}.trade-list th:nth-child(2),.trade-list td:nth-child(2){text-align:right}.trade-list th:last-child,.trade-list td:last-child{text-align:right}
+.order-box{margin-top:10px}.order-forms{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:9px}.order-side{border:1px solid #e2e8f0;border-radius:5px;overflow:hidden;min-width:0}.order-side.buy{border-top:3px solid #dc2626}.order-side.sell{border-top:3px solid #2563eb}.order-side-title{font-weight:700;padding:7px 9px;background:#fafafa}.buy .order-side-title{color:#dc2626}.sell .order-side-title{color:#2563eb}
+.order-fields{padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:7px}.field{min-width:0}.field.half{grid-column:span 1}.field.full{grid-column:1/-1}.field.full{grid-column:1/-1}.field label{display:block;color:#64748b;font-size:10px;margin-bottom:4px}.field input,.field select{width:100%;min-width:0;height:32px;padding:5px 7px;font-size:12px}.field.compact-select select{width:150px;max-width:100%}.field input:disabled{background:#f1f5f9;color:#94a3b8}.order-submit{width:100%;font-weight:700;color:white;padding:8px 4px}.buy-button{background:#dc2626;border-color:#dc2626}.buy-button:hover{background:#b91c1c}.sell-button{background:#2563eb;border-color:#2563eb}.sell-button:hover{background:#1d4ed8}.notice{font-size:10px;color:#64748b;line-height:1.5;padding:0 10px 9px}
+.right-section{margin-bottom:12px}.detail-grid{display:grid;grid-template-columns:1fr auto;gap:8px;padding:10px;border-bottom:1px solid #eef2f6}.detail-grid span:first-child{color:#64748b}.detail-grid span:last-child{font-weight:600;font-variant-numeric:tabular-nums}.right-placeholder{padding:20px 12px;color:#94a3b8;text-align:center;line-height:1.6}
+.error{display:none;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;padding:9px;border-radius:4px;margin:8px 0;font-size:12px;white-space:pre-wrap}.status{font-size:11px;color:#64748b}
+@media(max-width:1250px){.page{grid-template-columns:minmax(340px,1fr) minmax(410px,1.1fr)}.right-panel{grid-column:1/-1}.right-panel .panel-body{display:grid;grid-template-columns:1fr 1fr;gap:10px}}
+</style>
+</head>
+<body>
+<header class="topbar"><strong>계좌 관리</strong><span>한국투자증권 실전계좌</span></header>
+<main class="page">
+  <!-- 왼쪽: 계좌 요약 및 보유종목 -->
+  <section class="panel">
+    <div class="panel-title"><span>계좌 잔고</span><span class="status" id="balanceStatus"></span></div>
+    <div class="panel-body">
+      <div class="account-select">
+        <select id="accountSelect" aria-label="계좌 선택">
+          {% for item in accounts %}
+          <option value="{{ item.account_id }}">{{ item.account_name }} ({{ item.account_number }})</option>
+          {% endfor %}
+        </select>
+        <button class="refresh" id="refreshButton" type="button">↻ 새로고침</button>
+      </div>
+      <p class="updated" id="lastUpdated">마지막 조회: -</p>
+      <div class="error" id="balanceError"></div>
+      <div class="summary">
+        <div class="metric"><div class="label">총매입금액</div><div class="value" id="totalBuy">-</div></div>
+        <div class="metric"><div class="label">총평가금액</div><div class="value" id="totalEval">-</div></div>
+        <div class="metric"><div class="label">총평가손익</div><div class="value" id="totalProfitLoss">-</div></div>
+        <div class="metric"><div class="label">예수금</div><div class="value" id="deposit">-</div></div>
+        <div class="metric"><div class="label">추정자산</div><div class="value" id="estimatedAsset">-</div></div>
+        <div class="metric"><div class="label">총수익률</div><div class="value" id="totalProfitRate">-</div></div>
+      </div>
+      <div class="section-label">보유종목 <span class="status" id="holdingCount">0종목</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="name">종목</th><th>보유량</th><th>매입가</th><th>현재가</th><th>매입금액</th><th>평가금액</th><th>평가손익</th><th>수익률</th></tr></thead>
+          <tbody id="holdingBody"><tr><td class="empty" colspan="8">계좌를 조회해 주세요.</td></tr></tbody>
+        </table>
+      </div>
+      <div class="bottom-actions">
+        <button type="button" onclick="location.href='/fin/page'">📊 재무분석</button>
+        <button type="button" onclick="location.href='/gwansim'">⭐ 관심종목</button>
+        <button type="button" onclick="location.href='/strategy'">🎯 매매전략</button>
+        <button type="button" onclick="location.href='/'">🏠 메인으로</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 가운데: 종목 선택, 호가, 체결, 매수·매도 입력 -->
+  <section class="panel">
+    <div class="panel-title"><span id="selectedStockTitle">종목 호가 및 주문</span><span class="status" id="marketStatus">실시간 데이터 미연결</span></div>
+    <div class="panel-body">
+      <div class="stock-search">
+        <input id="stockNameInput" type="text" placeholder="종목명 입력" autocomplete="off" aria-label="종목명 입력">
+        <small>종목명 자동완성 API 연결 전입니다. 왼쪽 보유종목을 선택해도 됩니다.</small>
+      </div>
+      <div class="center-grid">
+        <div class="quote-box">
+          <div class="sub-title">호가</div>
+          <table class="quote-table">
+            <thead><tr><th>잔량</th><th>호가</th></tr></thead>
+            <tbody>
+              <tr class="ask price-row" data-side="ask" data-level="5">
+                <td><div class="quote-row"><div class="quote-bar" id="askBar5" style="width:0%"></div><span class="quote-quantity" id="askQty5">-</span></div></td>
+                <td><span class="quote-price" id="ask5">-</span></td>
+              </tr>
+              <tr class="ask price-row" data-side="ask" data-level="4">
+                <td><div class="quote-row"><div class="quote-bar" id="askBar4" style="width:0%"></div><span class="quote-quantity" id="askQty4">-</span></div></td>
+                <td><span class="quote-price" id="ask4">-</span></td>
+              </tr>
+              <tr class="ask price-row" data-side="ask" data-level="3">
+                <td><div class="quote-row"><div class="quote-bar" id="askBar3" style="width:0%"></div><span class="quote-quantity" id="askQty3">-</span></div></td>
+                <td><span class="quote-price" id="ask3">-</span></td>
+              </tr>
+              <tr class="ask price-row" data-side="ask" data-level="2">
+                <td><div class="quote-row"><div class="quote-bar" id="askBar2" style="width:0%"></div><span class="quote-quantity" id="askQty2">-</span></div></td>
+                <td><span class="quote-price" id="ask2">-</span></td>
+              </tr>
+              <tr class="ask price-row" data-side="ask" data-level="1">
+                <td><div class="quote-row"><div class="quote-bar" id="askBar1" style="width:0%"></div><span class="quote-quantity" id="askQty1">-</span></div></td>
+                <td><span class="quote-price" id="ask1">-</span></td>
+              </tr>
+              <tr class="bid price-row" data-side="bid" data-level="1">
+                <td><div class="quote-row"><div class="quote-bar" id="bidBar1" style="width:0%"></div><span class="quote-quantity" id="bidQty1">-</span></div></td>
+                <td><span class="quote-price" id="bid1">-</span></td>
+              </tr>
+              <tr class="bid price-row" data-side="bid" data-level="2">
+                <td><div class="quote-row"><div class="quote-bar" id="bidBar2" style="width:0%"></div><span class="quote-quantity" id="bidQty2">-</span></div></td>
+                <td><span class="quote-price" id="bid2">-</span></td>
+              </tr>
+              <tr class="bid price-row" data-side="bid" data-level="3">
+                <td><div class="quote-row"><div class="quote-bar" id="bidBar3" style="width:0%"></div><span class="quote-quantity" id="bidQty3">-</span></div></td>
+                <td><span class="quote-price" id="bid3">-</span></td>
+              </tr>
+              <tr class="bid price-row" data-side="bid" data-level="4">
+                <td><div class="quote-row"><div class="quote-bar" id="bidBar4" style="width:0%"></div><span class="quote-quantity" id="bidQty4">-</span></div></td>
+                <td><span class="quote-price" id="bid4">-</span></td>
+              </tr>
+              <tr class="bid price-row" data-side="bid" data-level="5">
+                <td><div class="quote-row"><div class="quote-bar" id="bidBar5" style="width:0%"></div><span class="quote-quantity" id="bidQty5">-</span></div></td>
+                <td><span class="quote-price" id="bid5">-</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="quote-help">호가 가격을 클릭하면 지정가 금액란에 입력됩니다. 실시간 호가 연결 전에는 가격이 표시되지 않습니다.</div>
+        </div>
+        <div class="trade-box">
+          <div class="sub-title">체결 내역</div>
+          <div class="trade-list">
+            <table>
+              <thead><tr><th>시간</th><th>체결가</th><th>체결량</th></tr></thead>
+              <tbody id="tradeBody"><tr><td class="empty" colspan="3">체결 데이터 API 미연결</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="order-box">
+        <div class="order-forms">
+          <div class="order-side buy">
+            <div class="order-side-title">매수</div>
+            <div class="order-fields">
+              <div class="field half"><label for="buyStockName">종목명</label><input id="buyStockName" type="text" placeholder="종목명" autocomplete="off"></div>
+              <div class="field half"><label for="buyAmount">금액</label><input id="buyAmount" type="text" inputmode="numeric" placeholder="가격 입력 또는 호가 클릭"></div>
+              <div class="field"><label for="buyPriceType">가격유형</label><select id="buyPriceType"><option value="limit">지정가</option><option value="market">시장가</option></select></div>
+              <div class="field"><label for="buyQuantity">수량</label><input id="buyQuantity" type="number" min="1" step="1" placeholder="수량"></div>
+              <div class="field full compact-select"><label for="buyType">매수구분</label><select id="buyType"><option value="normal">일반매수</option><option value="loan_repay">대주매수(상환)</option></select></div>
+              <div class="field full"><button type="button" class="order-submit buy-button" disabled>매수</button></div>
+            </div>
+          </div>
+          <div class="order-side sell">
+            <div class="order-side-title">매도</div>
+            <div class="order-fields">
+              <div class="field half"><label for="sellStockName">종목명</label><input id="sellStockName" type="text" placeholder="종목명" autocomplete="off"></div>
+              <div class="field half"><label for="sellAmount">금액</label><input id="sellAmount" type="text" inputmode="numeric" placeholder="가격 입력 또는 호가 클릭"></div>
+              <div class="field"><label for="sellPriceType">가격유형</label><select id="sellPriceType"><option value="limit">지정가</option><option value="market">시장가</option></select></div>
+              <div class="field"><label for="sellQuantity">수량</label><input id="sellQuantity" type="number" min="1" step="1" placeholder="수량"></div>
+              <div class="field full compact-select"><label for="sellType">매도구분</label><select id="sellType"><option value="normal">일반매도</option><option value="loan">대주매도(공매도)</option></select></div>
+              <div class="field full"><button type="button" class="order-submit sell-button" disabled>매도</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="notice">일반매수·대주매수(상환), 일반매도·대주매도(공매도) 구분을 선택할 수 있습니다. 실제 주문은 증권사 API 및 계좌·종목별 거래 가능 여부 확인 후 연결해야 합니다. 종목 자동완성·실시간 호가/체결·주문 API는 아직 연결되지 않았습니다.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 오른쪽: 일봉 차트 / 체결·미체결 주문 / 정정·취소 -->
+  <section class="panel right-panel">
+    <div class="panel-title"><span id="rightStockTitle">일봉 차트</span><span class="status" id="chartStatus">DB 차트 API 미연결</span></div>
+    <div class="panel-body">
+      <div class="detail-box right-section">
+        <div class="sub-title">일봉 차트</div>
+        <div id="dailyChart" class="daily-chart">
+          <div class="chart-placeholder">종목을 선택하면 일봉 차트가 표시됩니다.<br>현재 일봉 DB 조회 API는 연결되지 않았습니다.</div>
+        </div>
+      </div>
+
+      <div class="detail-box order-manage">
+        <div class="manage-tabs">
+          <button type="button" id="filledTab" class="active">체결 주문</button>
+          <button type="button" id="unfilledTab">미체결 주문</button>
+        </div>
+        <div class="manage-table-wrap">
+          <table class="manage-table">
+            <thead id="managedOrderHead">
+              <tr><th>체결시간</th><th class="name">종목</th><th>체결가</th><th>체결량</th></tr>
+            </thead>
+            <tbody id="managedOrderBody">
+              <tr><td class="empty" colspan="4">체결 주문 데이터 API 미연결</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="selected-order-info" id="selectedOrderInfo">미체결 주문 탭에서 주문을 선택하면 종목명과 주문정보가 자동 입력됩니다.</div>
+        <div class="modify-fields">
+          <div><label for="selectedOrderStock">종목명</label><input id="selectedOrderStock" type="text" readonly placeholder="미체결 주문 선택"></div>
+          <div><label for="modifyQuantity">수량 (정정·취소 공통)</label><input id="modifyQuantity" type="number" min="1" step="1" placeholder="미체결 수량"></div>
+          <div class="price-field"><label for="modifyPrice">정정 가격</label><input id="modifyPrice" type="text" inputmode="numeric" placeholder="정정할 가격"></div>
+        </div>
+        <div class="manage-actions">
+          <button type="button" id="modifyOrderButton" class="modify-button" disabled>정정</button>
+          <button type="button" id="cancelOrderButton" class="cancel-button" disabled>취소</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+const accountSelect = document.getElementById('accountSelect');
+const refreshButton = document.getElementById('refreshButton');
+const money = value => Number(value || 0).toLocaleString('ko-KR', {maximumFractionDigits: 2});
+const signedClass = value => Number(value || 0) > 0 ? 'positive' : Number(value || 0) < 0 ? 'negative' : '';
+const signedText = value => `${Number(value || 0) > 0 ? '+' : ''}${money(value)}`;
+let holdings = [];
+let selectedHolding = null;
+let refreshTimer = null;
+let isLoading = false;
+const AUTO_REFRESH_MS = 30000;
+
+function setText(id, value) { document.getElementById(id).textContent = value; }
+function setMetric(id, value, signed=false) {
+  const el = document.getElementById(id);
+  el.textContent = signed ? signedText(value) : money(value);
+  el.className = 'value ' + (signed ? signedClass(value) : '');
+}
+function clearBalance() {
+  ['totalBuy','totalEval','totalProfitLoss','deposit','estimatedAsset','totalProfitRate'].forEach(id => setText(id, '-'));
+  document.getElementById('holdingBody').innerHTML = '<tr><td class="empty" colspan="8">잔고를 표시할 수 없습니다.</td></tr>';
+  setText('holdingCount', '0종목');
+  holdings = [];
+  showHolding(null);
+}
+function syncOrderNames(name) {
+  document.getElementById('stockNameInput').value = name || '';
+  document.getElementById('buyStockName').value = name || '';
+  document.getElementById('sellStockName').value = name || '';
+}
+function showHolding(item) {
+  selectedHolding = item;
+  const fields = {
+    detailName: item ? item.stock_name : '선택 종목',
+    detailCode: item ? item.stock_code : '-',
+    detailQty: item ? money(item.holding_quantity) : '-',
+    detailBuyPrice: item ? money(item.buy_price) : '-',
+    detailCurrentPrice: item ? money(item.current_price) : '-',
+    detailBuyAmount: item ? money(item.buy_amount) : '-',
+    detailEvalAmount: item ? money(item.eval_amount) : '-',
+    detailProfitLoss: item ? signedText(item.profit_loss) : '-',
+    detailProfitRate: item ? `${Number(item.profit_rate || 0).toFixed(2)}%` : '-',
+    detailSellable: item ? money(item.sellable_quantity) : '-'
+  };
+  // 오른쪽 패널에서 종목 상세정보 영역을 차트로 교체했으므로
+  // 해당 상세정보 요소가 존재할 때만 값을 갱신한다.
+  Object.entries(fields).forEach(([id, value]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  });
+  const profitLossEl = document.getElementById('detailProfitLoss');
+  if (profitLossEl) profitLossEl.className = signedClass(item?.profit_loss);
+  const profitRateEl = document.getElementById('detailProfitRate');
+  if (profitRateEl) profitRateEl.className = signedClass(item?.profit_rate);
+  setText('selectedStockTitle', item ? item.stock_name : '종목 호가 및 주문');
+  syncOrderNames(item ? item.stock_name : '');
+}
+function renderHoldings(items) {
+  const body = document.getElementById('holdingBody');
+  setText('holdingCount', `${items.length}종목`);
+  if (!items.length) {
+    body.innerHTML = '<tr><td class="empty" colspan="8">보유종목이 없습니다.</td></tr>';
+    showHolding(null);
+    return;
+  }
+  body.innerHTML = items.map((item, index) => `
+    <tr data-index="${index}" class="${selectedHolding && selectedHolding.stock_code === item.stock_code ? 'selected' : ''}">
+      <td class="name"><span class="stock-name">${escapeHtml(item.stock_name || '')}</span></td>
+      <td>${money(item.holding_quantity)}</td><td>${money(item.buy_price)}</td><td>${money(item.current_price)}</td>
+      <td>${money(item.buy_amount)}</td><td>${money(item.eval_amount)}</td>
+      <td class="${signedClass(item.profit_loss)}">${signedText(item.profit_loss)}</td>
+      <td class="${signedClass(item.profit_rate)}">${Number(item.profit_rate || 0).toFixed(2)}%</td>
+    </tr>`).join('');
+  body.querySelectorAll('tr[data-index]').forEach(row => row.addEventListener('click', () => {
+    const item = items[Number(row.dataset.index)];
+    showHolding(item);
+    body.querySelectorAll('tr').forEach(r => r.classList.remove('selected'));
+    row.classList.add('selected');
+  }));
+  if (selectedHolding) {
+    const same = items.find(x => x.stock_code === selectedHolding.stock_code);
+    showHolding(same || items[0]);
+  } else showHolding(items[0]);
+}
+function formatLastUpdated(value) {
+  if (!value) return '-';
+  const match = String(value).match(/^\d{4}-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  return match ? `${match[1]}-${match[2]} ${match[3]}:${match[4]}` : String(value);
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function currentRefreshTime() {
+  const now = new Date();
+  return `${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+}
+async function loadBalance() {
+  const accountId = accountSelect.value;
+  if (!accountId || isLoading) return;
+  isLoading = true;
+  refreshButton.disabled = true;
+  setText('balanceStatus', '조회 중...');
+  const errorBox = document.getElementById('balanceError');
+  errorBox.style.display = 'none';
+  try {
+    const response = await fetch(`/api/account/balance?account_id=${encodeURIComponent(accountId)}&_=${Date.now()}`, {method:'GET',cache:'no-store'});
+    const result = await response.json();
+    if (!response.ok || !result.success) throw new Error(result.detail || result.error || '계좌 잔고 조회에 실패했습니다.');
+    const a = result.account || {};
+    setMetric('totalBuy', a.total_buy_amount);
+    setMetric('totalEval', a.total_eval_amount);
+    setMetric('totalProfitLoss', a.total_profit_loss, true);
+    setMetric('deposit', a.deposit);
+    setMetric('estimatedAsset', a.estimated_asset);
+    const rateEl = document.getElementById('totalProfitRate');
+    rateEl.textContent = `${Number(a.total_profit_rate || 0).toFixed(2)}%`;
+    rateEl.className = 'value ' + signedClass(a.total_profit_rate);
+    holdings = Array.isArray(result.holdings) ? result.holdings : [];
+    renderHoldings(holdings);
+    setText('lastUpdated', `마지막 조회: ${currentRefreshTime()}`);
+    setText('balanceStatus', '');
+  } catch (error) {
+    clearBalance();
+    errorBox.textContent = `계좌 조회 실패: ${error.message}`;
+    errorBox.style.display = 'block';
+    setText('lastUpdated', '마지막 조회: 실패');
+    setText('balanceStatus', '조회 실패');
+  } finally {
+    isLoading = false;
+    refreshButton.disabled = false;
+  }
+}
+function scheduleAutoRefresh() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => { await loadBalance(); scheduleAutoRefresh(); }, AUTO_REFRESH_MS);
+}
+accountSelect.addEventListener('change', async () => { await loadBalance(); scheduleAutoRefresh(); });
+refreshButton.addEventListener('click', async () => { await loadBalance(); scheduleAutoRefresh(); });
+
+// 지정가 가격 입력은 숫자만 허용하고 천 단위 콤마를 표시한다.
+function bindPriceInput(input) {
+  input.addEventListener('input', () => {
+    const digits = input.value.replace(/[^0-9]/g, '');
+    input.value = digits ? Number(digits).toLocaleString('ko-KR') : '';
+  });
+}
+['buyAmount','sellAmount'].forEach(id => bindPriceInput(document.getElementById(id)));
+function setPriceType(side) {
+  const type = document.getElementById(`${side}PriceType`).value;
+  const amount = document.getElementById(`${side}Amount`);
+  amount.disabled = type === 'market';
+  if (type === 'market') amount.value = '';
+  else amount.placeholder = '가격 직접 입력 또는 호가 클릭';
+}
+['buy','sell'].forEach(side => {
+  document.getElementById(`${side}PriceType`).addEventListener('change', () => setPriceType(side));
+  setPriceType(side);
+});
+function setOrderPrice(price) {
+  if (!Number.isFinite(price) || price <= 0) return;
+  ['buy','sell'].forEach(side => {
+    const type = document.getElementById(`${side}PriceType`).value;
+    if (type === 'limit') document.getElementById(`${side}Amount`).value = Math.trunc(price).toLocaleString('ko-KR');
+  });
+}
+// 실시간 호가 수신값을 표시할 때 사용하는 함수. 잔량 막대는 10개 호가 중 최대 잔량을 기준으로 비례 표시한다.
+function renderQuoteBars(quoteData) {
+  const levels = [];
+  ['ask','bid'].forEach(side => {
+    for (let level = 1; level <= 5; level++) {
+      const item = quoteData?.[side]?.[level] || {};
+      const price = Number(item.price || 0);
+      const quantity = Number(item.quantity || 0);
+      levels.push({side, level, price, quantity});
+    }
+  });
+  const maxQty = Math.max(0, ...levels.map(x => x.quantity));
+  levels.forEach(item => {
+    const priceEl = document.getElementById(`${item.side}${item.level}`);
+    const qtyEl = document.getElementById(`${item.side}Qty${item.level}`);
+    const barEl = document.getElementById(`${item.side}Bar${item.level}`);
+    priceEl.textContent = item.price > 0 ? money(item.price) : '-';
+    qtyEl.textContent = item.quantity > 0 ? money(item.quantity) : '-';
+    barEl.style.width = maxQty > 0 && item.quantity > 0 ? `${Math.max(2, item.quantity / maxQty * 100)}%` : '0%';
+    barEl.title = item.quantity > 0 ? `잔량 ${money(item.quantity)}` : '잔량 없음';
+  });
+}
+// 실제 WebSocket 연결 시 수신 데이터에 맞춰 renderQuoteBars({ask:{1:{price:...,quantity:...}},bid:{...}}) 호출
+window.renderQuoteBars = renderQuoteBars;
+document.querySelectorAll('.quote-table tr.price-row').forEach(row => {
+  row.addEventListener('click', () => {
+    const side = row.dataset.side;
+    const level = row.dataset.level;
+    const cell = document.getElementById(`${side}${level}`);
+    const price = Number(String(cell.textContent).replace(/,/g, ''));
+    // WebSocket에서 실제 호가를 넣은 경우에만 가격 입력 동작
+    if (Number.isFinite(price) && price > 0 && cell.textContent.trim() !== '-') setOrderPrice(price);
+  });
+});
+['stockNameInput','buyStockName','sellStockName'].forEach(id => {
+  document.getElementById(id).addEventListener('change', event => {
+    const name = event.target.value.trim();
+    if (name) syncOrderNames(name);
+  });
+});
+
+
+// 오른쪽 체결/미체결 주문 탭. 실제 주문 API 연결 시 아래 렌더 함수를 호출한다.
+let managedOrderMode = 'filled';
+let unfilledOrders = [];
+let selectedUnfilledOrder = null;
+
+function setManagedOrderTab(mode) {
+  managedOrderMode = mode;
+  document.getElementById('filledTab').classList.toggle('active', mode === 'filled');
+  document.getElementById('unfilledTab').classList.toggle('active', mode === 'unfilled');
+  const head = document.getElementById('managedOrderHead');
+  const body = document.getElementById('managedOrderBody');
+  selectedUnfilledOrder = null;
+  updateModifyControls();
+
+  if (mode === 'filled') {
+    head.innerHTML = '<tr><th>체결시간</th><th class="name">종목</th><th>체결가</th><th>체결량</th></tr>';
+    body.innerHTML = '<tr><td class="empty" colspan="4">체결 주문 데이터 API 미연결</td></tr>';
+    document.getElementById('selectedOrderInfo').textContent = '체결된 주문은 정정·취소할 수 없습니다.';
+  } else {
+    head.innerHTML = '<tr><th>주문시간</th><th class="name">종목</th><th>주문가</th><th>주문량</th><th>미체결</th></tr>';
+    renderUnfilledOrders(unfilledOrders);
+  }
+}
+function updateModifyControls() {
+  const enabled = managedOrderMode === 'unfilled' && !!selectedUnfilledOrder;
+  document.getElementById('modifyOrderButton').disabled = !enabled;
+  document.getElementById('cancelOrderButton').disabled = !enabled;
+  document.getElementById('selectedOrderStock').disabled = !enabled;
+  document.getElementById('modifyPrice').disabled = !enabled;
+  document.getElementById('modifyQuantity').disabled = !enabled;
+}
+function renderUnfilledOrders(items) {
+  unfilledOrders = Array.isArray(items) ? items : [];
+  const body = document.getElementById('managedOrderBody');
+  if (managedOrderMode !== 'unfilled') return;
+  selectedUnfilledOrder = null;
+  document.getElementById('selectedOrderStock').value = '';
+  document.getElementById('modifyPrice').value = '';
+  document.getElementById('modifyQuantity').value = '';
+  updateModifyControls();
+  if (!unfilledOrders.length) {
+    body.innerHTML = '<tr><td class="empty" colspan="5">미체결 주문이 없습니다.</td></tr>';
+    document.getElementById('selectedOrderInfo').textContent = '미체결 주문을 선택하면 정정·취소할 수 있습니다.';
+    return;
+  }
+  body.innerHTML = unfilledOrders.map((order, index) => `
+    <tr data-order-index="${index}">
+      <td>${escapeHtml(order.order_time || '-')}</td>
+      <td class="name">${escapeHtml(order.stock_name || '-')}</td>
+      <td>${money(order.order_price)}</td>
+      <td>${money(order.order_quantity)}</td>
+      <td>${money(order.unfilled_quantity)}</td>
+    </tr>`).join('');
+  body.querySelectorAll('tr[data-order-index]').forEach(row => row.addEventListener('click', () => {
+    const order = unfilledOrders[Number(row.dataset.orderIndex)];
+    selectedUnfilledOrder = order;
+    body.querySelectorAll('tr').forEach(item => item.classList.remove('selected'));
+    row.classList.add('selected');
+    document.getElementById('selectedOrderStock').value = order.stock_name || '';
+    document.getElementById('modifyPrice').value = order.order_price ? money(order.order_price) : '';
+    document.getElementById('modifyQuantity').value = order.unfilled_quantity ?? '';
+    document.getElementById('selectedOrderInfo').textContent =
+      `주문번호: ${order.order_no || '-'} · ${order.stock_name || '-'} · 미체결 ${money(order.unfilled_quantity)}주`;
+    updateModifyControls();
+  }));
+}
+function renderFilledOrders(items) {
+  const body = document.getElementById('managedOrderBody');
+  if (managedOrderMode !== 'filled') return;
+  const rows = Array.isArray(items) ? items : [];
+  body.innerHTML = rows.length ? rows.map(order => `
+    <tr>
+      <td>${escapeHtml(order.execution_time || '-')}</td>
+      <td class="name">${escapeHtml(order.stock_name || '-')}</td>
+      <td>${money(order.execution_price)}</td>
+      <td>${money(order.execution_quantity)}</td>
+    </tr>`).join('') : '<tr><td class="empty" colspan="4">체결 주문이 없습니다.</td></tr>';
+}
+function bindManagePriceInput(input) {
+  input.addEventListener('input', () => {
+    const digits = input.value.replace(/[^0-9]/g, '');
+    input.value = digits ? Number(digits).toLocaleString('ko-KR') : '';
+  });
+}
+bindManagePriceInput(document.getElementById('modifyPrice'));
+document.getElementById('filledTab').addEventListener('click', () => setManagedOrderTab('filled'));
+document.getElementById('unfilledTab').addEventListener('click', () => setManagedOrderTab('unfilled'));
+document.getElementById('modifyOrderButton').addEventListener('click', () => {
+  if (!selectedUnfilledOrder) return;
+  const quantity = Number(document.getElementById('modifyQuantity').value);
+  const priceText = document.getElementById('modifyPrice').value.replace(/,/g, '');
+  const price = Number(priceText);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > Number(selectedUnfilledOrder.unfilled_quantity)) {
+    alert('정정 수량은 1주 이상, 미체결 수량 이하여야 합니다.'); return;
+  }
+  if (!Number.isFinite(price) || price <= 0) { alert('정정 가격을 입력해 주세요.'); return; }
+  alert('정정 API가 아직 연결되지 않았습니다. 입력값은 검증되었습니다.');
+});
+document.getElementById('cancelOrderButton').addEventListener('click', () => {
+  if (!selectedUnfilledOrder) return;
+  const quantity = Number(document.getElementById('modifyQuantity').value);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > Number(selectedUnfilledOrder.unfilled_quantity)) {
+    alert('취소 수량은 1주 이상, 미체결 수량 이하여야 합니다.'); return;
+  }
+  if (!confirm(`${selectedUnfilledOrder.stock_name || '선택 종목'} ${money(quantity)}주를 취소할까요?`)) return;
+  alert('취소 API가 아직 연결되지 않았습니다. 입력값은 검증되었습니다.');
+});
+updateModifyControls();
+
+// 외부 API/차트 모듈 연결 시 사용할 렌더 함수
+window.renderUnfilledOrders = renderUnfilledOrders;
+window.renderFilledOrders = renderFilledOrders;
+window.setDailyChartStatus = message => setText('chartStatus', message);
+
+
+(async function startAccountRefresh() { await loadBalance(); scheduleAutoRefresh(); })();
+window.addEventListener('beforeunload', () => { if (refreshTimer) clearTimeout(refreshTimer); });
+</script>
+</body>
+</html>

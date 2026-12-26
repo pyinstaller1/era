@@ -293,6 +293,27 @@
         element.scrollTop = element.scrollHeight;
     }
 
+    function formatShortDateWithWeekday(value) {
+        if (!value) return "정보 없음";
+
+        let date;
+        if (value instanceof Date) {
+            date = value;
+        } else {
+            const match = String(value).match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+            date = match
+                ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+                : new Date(value);
+        }
+
+        if (Number.isNaN(date.getTime())) return "정보 없음";
+
+        const weekdays = ["일", "월", "화", "수", "목", "금", "토"];
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        return `${month}-${day}(${weekdays[date.getDay()]})`;
+    }
+
     function renderDbRows(element, rows, type) {
         if (!Array.isArray(rows) || rows.length === 0) {
             element.textContent = "DB 저장 현황이 없습니다.";
@@ -313,12 +334,10 @@
                 ? new Date(Math.max(...validDates.map(date => date.getTime())))
                 : null;
 
-            const dateText = latestDate
-                ? `${String(latestDate.getMonth() + 1).padStart(2, "0")}-${String(latestDate.getDate()).padStart(2, "0")}`
-                : "정보 없음";
+            const dateText = formatShortDateWithWeekday(latestDate);
 
             const line = document.createElement("div");
-            line.textContent = `재무정보 저장 종목 ${rows.length.toLocaleString("ko-KR")}개 · 최종 갱신 ${dateText}`;
+            line.textContent = `재무 ${rows.length.toLocaleString("ko-KR")}종목 · ${dateText} 갱신`;
             element.appendChild(line);
             return;
         }
@@ -725,8 +744,8 @@
         try {
             const response = await fetch("/api/collect/jisu/db-status");
             const data = await response.json();
-            const date = data.latest_date || "데이터 없음";
-            jisu.dbStatus.textContent = `${data.count || 0}개 지수  ${date}`;
+            const date = formatShortDateWithWeekday(data.latest_date);
+            jisu.dbStatus.textContent = `${data.count || 0}개 지수 · ${date}`;
         } catch (error) { jisu.dbStatus.textContent = "DB 현황 조회 실패"; }
     }
 
@@ -811,7 +830,8 @@
         try {
             const response = await fetch("/api/collect/macro/db-status");
             const data = await response.json();
-            macro.dbStatus.textContent = `${data.count || 0}개 지표  ${data.latest_date || "데이터 없음"}`;
+            const date = formatShortDateWithWeekday(data.latest_date);
+            macro.dbStatus.textContent = `${data.count || 0}개 지표 · ${date}`;
         } catch (_) { macro.dbStatus.textContent = "DB 현황 조회 실패"; }
     }
 
