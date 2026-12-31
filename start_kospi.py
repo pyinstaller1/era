@@ -1,3 +1,4 @@
+﻿
 import requests
 import pandas as pd
 import re
@@ -14,15 +15,10 @@ from db import create_tb_kospi
 API_URL = "https://stock.naver.com/api/domestic/market/stock/ranking"
 PAGE_SIZE = 100
 
-HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://stock.naver.com/"}
-
-# 전체 종목 처리
-TARGET_CODES = None
-
-# 특정 종목만 처리하려면 주석 해제
-# TARGET_CODES = ["005930", "000660", "005380", "000270", "035420", "035720", "005490", "105560", "055550", "012330"]
-
-
+HEADERS = {
+    "User-Agent": "Mozilla/5.0",
+    "Referer": "https://stock.naver.com/"
+}
 
 TARGET_CODES = [
     "005930", "000660", "005935", "402340", "373220", "207940", "009150", "005380", "032830", "105560",
@@ -56,29 +52,55 @@ TARGET_CODES = [
     "099320", "160190", "065350", "066575", "090710", "009450", "420770", "361610", "079160", "089970",
     "034230", "127120", "121600", "030610", "185750", "051915", "295310", "093320", "356680", "000400",
 
+
+
+
+    "265520", "035760", "086450", "114090", "083450", "195940", "403870", "001060", "035900", "151860",
+    "035600", "001390", "069500", "498400", "305720", "395160", "487240", "091160", "229200", "108320",
+    "178920", "332570", "419530", "056190", "222080", "005090", "100090", "001510", "285130", "100840",
+    "455850", "067160", "077970", "002710", "102110", "364980", "396500", "472150", "232080", "037270",
+    "036620", "094480", "204620", "025860", "092790", "473980", "234690", "005250", "389260", "128820",
+    "117580", "045390", "003220", "006650", "084010", "005880", "213420", "460860", "033500", "176750",
+    "192650", "110990", "376300", "004000", "058470", "439090", "086900", "118990", "095500", "489460",
+    "018290", "082920", "042370", "484590", "003720", "005500", "089980", "006730", "200880", "004980",
+    "015750", "004490", "075580", "248070", "036830", "298830", "253450", "025320", "416180", "031430",
+    "243840", "160980", "050890", "096530", "025980", "099190", "010780", "124500", "114840", "001780",
+    "196170", "161000", "101490", "031330", "041510", "237690", "086520", "247540", "383310", "097520",
+    "033160", "014940", "476060", "122870", "105840", "074600", "104830", "336570", "101160", "112040",
+    "036200", "206650", "272290", "054210", "049070", "094820", "226320", "317400", "417840", "079900",
+    "123330", "033100", "199820", "006220", "382800", "119850", "388050", "036890", "094360", "078340",
+    "089010", "024720", "405100", "214150", "237880", "044490", "125020", "064760", "340570", "217590",
+    "214450", "251970", "041020", "137400", "166090", "039130", "003380", "126700", "256840", "004090",
+    "017960", "003350", "011500", "053690", "114810", "045100", "130660", "107640", "002320", "000370",
+    "195870", "234340", "460930", "010690", "200670", "005010", "084110", "003280",
+    
+
+
+    
+    "070300", "019660", "340360", "255220", "009730", "052900", "026910", "060230", "076610", "032680",
     
 ]
 
-
-
-
-
-
 EXCLUDE_NAMES = ["KOSEF"]
-
-
-
-'''
-EXCLUDE_NAMES = [
-    "KODEX", "KOSPI", "TIGER", "미국", "나스닥", "커버드", "(합성)", "TRF", "TBH", "변동성",
-    "성장주", "RISE", "KIWOOM", "MSCI", "SOL", "PLUS", "ACE", "레버리지", "S&P", "블룸버그",
-    "원유", "WTI", "ETN", "달러", "금리", "선물", "100", "200", "300", "500", "국채", "5년",
-    "HANARO", "옵션", "타겟", "커버드콜", "액티브", "혼합", "REITs", "ETF", "스팩", "MIDAS",
-    "TREX", "FOCUS", "KoAct", "1Q", "KOSEF", "ARIRANG"
-]
-'''
-
 EXCLUDE_CODES = ["0005G0"]
+
+
+# ============================================================
+# 국내 상장 ETF 목록
+# ============================================================
+
+ETF_ITEMS = [
+    ("069500", "KODEX 200"),
+    ("122630", "KODEX 레버리지"),
+    ("133690", "TIGER 미국나스닥100"),
+    ("160580", "TIGER 구리실물"),
+    ("0172V0", "1Q 은액티브"),
+    ("411060", "ACE KRX금현물"),
+    ("114800", "KODEX 인버스"),
+    ("252670", "KODEX 200선물인버스2X"),
+    ("261220", "KODEX WTI원유선물(H)"),
+    ("271050", "KODEX WTI원유선물인버스(H)")
+]
 
 
 # ============================================================
@@ -92,10 +114,16 @@ def now_time():
 def to_number(value):
     if value is None or pd.isna(value):
         return None
+
     try:
         return float(str(value).replace(",", "").replace("%", ""))
     except (ValueError, TypeError):
         return None
+
+
+def normalize_code(value):
+    code = str(value).strip().replace(".0", "")
+    return code.zfill(6) if code.isdigit() else code
 
 
 # ============================================================
@@ -105,7 +133,6 @@ def to_number(value):
 def execute_crawler():
 
     all_items = []
-    index = 0
     total_count = 0
 
     print(f"네이버 증권 수집 시작 [{now_time()}]")
@@ -114,9 +141,7 @@ def execute_crawler():
 
         session.headers.update(HEADERS)
 
-
-        # while True:
-        for index in range(0, 5):
+        for index in range(0, 35):
 
             response = session.get(
                 API_URL,
@@ -151,7 +176,6 @@ def execute_crawler():
             if not data.get("hasNext", False):
                 break
 
-            index += 1
             time.sleep(0.1)
 
     print()
@@ -163,17 +187,12 @@ def execute_crawler():
     return pd.json_normalize(all_items, sep="_")
 
 
-
-
-
-
-
-
 # ============================================================
 # 종목 데이터 가공 및 저장
 # ============================================================
 
 def set_kospi():
+
     df = execute_crawler()
 
     # API 컬럼명 : 최종 컬럼명
@@ -195,65 +214,133 @@ def set_kospi():
     }
 
     missing = [col for col in columns if col not in df.columns]
+
     if missing:
         raise RuntimeError(f"API 컬럼 누락: {missing}")
 
     df = df[list(columns)].rename(columns=columns)
 
     # 시장명 변환
-    df["시장"] = df["시장"].map({"KOSPI": "코스피", "KOSDAQ": "코스닥"})
+    df["시장"] = df["시장"].map({
+        "KOSPI": "코스피",
+        "KOSDAQ": "코스닥"
+    })
+
     df = df[df["시장"].isin(["코스피", "코스닥"])].copy()
 
-    # 종목코드
-    df["코드"] = df["코드"].astype(str).str.replace(r"\.0$", "", regex=True).str.zfill(6)
+    # 종목코드 정규화
+    df["코드"] = df["코드"].map(normalize_code)
 
     # 종목명 결측 및 중복 제거
-    df = df.dropna(subset=["종목명"]).drop_duplicates(subset=["코드"], keep="first")
+    df = df.dropna(subset=["종목명"])
+    df = df.drop_duplicates(subset=["코드"], keep="first")
 
     # ETF / ETN / 스팩 제외
     pattern = "|".join(re.escape(x) for x in EXCLUDE_NAMES)
-    df = df[~df["종목명"].astype(str).str.contains(pattern, case=False, na=False)]
+
+    df = df[
+        ~df["종목명"].astype(str).str.contains(
+            pattern,
+            case=False,
+            na=False
+        )
+    ]
+
     df = df[~df["코드"].isin(EXCLUDE_CODES)].copy()
 
     # 지정 종목만 처리
     if TARGET_CODES is not None:
-        target_codes = [str(code).zfill(6) for code in TARGET_CODES]
+        target_codes = [normalize_code(code) for code in TARGET_CODES]
         df = df[df["코드"].isin(target_codes)].copy()
 
     # 숫자형 변환
-    numeric_columns = ["현재가", "등락률", "시가총액", "매출", "영업이익", "당기순이익", "주당순이익", "배당금", "외국인", "PER", "ROE"]
-    df[numeric_columns] = df[numeric_columns].apply(lambda col: col.map(to_number))
+    numeric_columns = [
+        "현재가", "등락률", "시가총액", "매출", "영업이익",
+        "당기순이익", "주당순이익", "배당금", "외국인", "PER", "ROE"
+    ]
+
+    df[numeric_columns] = df[numeric_columns].apply(
+        lambda col: col.map(to_number)
+    )
 
     # 원 단위 -> 억 원 단위
-    amount_columns = ["시가총액", "매출", "영업이익", "당기순이익"]
+    amount_columns = [
+        "시가총액", "매출", "영업이익", "당기순이익"
+    ]
+
     df[amount_columns] = df[amount_columns] / 100000000
 
     # 코스피 먼저, 코스닥 다음
-    df["시장순서"] = df["시장"].map({"코스피": 1, "코스닥": 2})
-    df = df.sort_values(["시장순서", "시가총액"], ascending=[True, False], na_position="last")
+    df["시장순서"] = df["시장"].map({
+        "코스피": 1,
+        "코스닥": 2
+    })
+
+    df = df.sort_values(
+        ["시장순서", "시가총액"],
+        ascending=[True, False],
+        na_position="last"
+    )
 
     # 시장별 시가총액 순위
     df["순위"] = df.groupby("시장").cumcount() + 1
 
-    # 최종 컬럼
-    final_columns = ["코드", "종목명", "현재가", "등락률", "시가총액", "매출", "영업이익", "당기순이익", "주당순이익", "배당금", "외국인", "PER", "ROE", "시장", "순위"]
+    # 기업 데이터 최종 컬럼
+    final_columns = [
+        "코드", "종목명", "현재가", "등락률", "시가총액",
+        "매출", "영업이익", "당기순이익", "주당순이익",
+        "배당금", "외국인", "PER", "ROE", "시장", "순위"
+    ]
+
     df = df[final_columns].reset_index(drop=True)
 
-    # 데이터 검증
+    # 기업 데이터 검증
     if df.empty:
-        raise RuntimeError("조건에 맞는 종목이 없습니다.")
+        raise RuntimeError("조건에 맞는 기업 종목이 없습니다.")
 
     if df["시가총액"].isna().all():
-        raise RuntimeError("시가총액 데이터가 모두 비어 있습니다.")
+        raise RuntimeError("기업 시가총액 데이터가 모두 비어 있습니다.")
+
+    # ETF DataFrame
+    etf_df = pd.DataFrame(
+        [
+            {
+                "코드": code,
+                "종목명": name,
+                "시장": "ETF"
+            }
+            for code, name in ETF_ITEMS
+        ]
+    )
+
+    # 기업 수집 결과에 ETF 코드가 포함되더라도 중복 방지
+    df = df[~df["코드"].isin(etf_df["코드"])].copy()
+
+    # 기업 데이터 뒤에 ETF 추가
+    # ETF에 없는 나머지 컬럼은 자동으로 결측값 처리
+    result = pd.concat(
+        [
+            df,
+            etf_df[["코드", "종목명", "시장"]]
+        ],
+        ignore_index=True
+    )
+
+    # 순위는 정수형 nullable 타입으로 유지
+    result["순위"] = result["순위"].astype("Int64")
+
+    print(f"기업 종목: {len(df):,}개")
+    print(f"ETF 종목: {len(etf_df):,}개")
+    print(f"전체 저장: {len(result):,}개")
 
     # 엑셀 저장
-    df.to_excel("Kospi.xlsx", index=False)
+    result.to_excel("Kospi.xlsx", index=False)
 
     # PostgreSQL 저장
-    if not create_tb_kospi(df):
+    if not create_tb_kospi(result):
         raise RuntimeError("DB 저장 실패")
 
-    return df["종목명"].tolist()
+    return result["종목명"].tolist()
 
 
 # ============================================================

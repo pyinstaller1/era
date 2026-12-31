@@ -1,5 +1,5 @@
 
-from fastapi import APIRouter, HTTPException, Request, Body, Query
+from fastapi import APIRouter, HTTPException, Request, Body, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import text
@@ -8,6 +8,8 @@ import math
 import json
 import time
 import threading
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 import db, db_back
 import back
 import gwansim
@@ -16,6 +18,7 @@ import ilbong
 # collect 모듈 이름 충돌 및 이전 모듈 캐시 방지
 import importlib.util
 from pathlib import Path
+from typing import Any
 
 _collect_path = Path(__file__).resolve().with_name("collect.py")
 _collect_spec = importlib.util.spec_from_file_location(
@@ -38,13 +41,27 @@ import start_kospi
 import theme
 import macro as macro_module
 import account
+import mesu
+import order
+import medo
+import period_medo
+import kospi
+import deju
+import st_001
 
 
 
 
 
 router = APIRouter()
+
+
+@router.on_event("startup")
+def _start_period_medo_monitor():
+    """서버 시작 시 기간 만료 자동청산의 미완료 건 점검을 시작합니다."""
+    period_medo.ensure_monitoring_started()
 templates = Jinja2Templates(directory="templates")
+
 
 
 @router.api_route("/wake", methods=["GET", "HEAD"])
@@ -60,6 +77,26 @@ async def _read_payload(request: Request) -> dict:
         return await request.json()
     form = await request.form()
     return dict(form)
+
+
+def _strict_order_int(value: Any, field_name: str) -> int:
+    text_value = str(value if value is not None else "").strip()
+    if not text_value.isdigit():
+        raise ValueError(f"{field_name}는 정수로 입력해야 합니다.")
+    return int(text_value)
+
+
+def _strict_order_pct(value: Any, field_name: str) -> Decimal | None:
+    raw = str(value if value is not None else "").strip()
+    if raw == "":
+        return None
+    try:
+        number = Decimal(raw)
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field_name}는 숫자로 입력해야 합니다.")
+    if not number.is_finite() or number <= 0 or number > 100 or number.as_tuple().exponent < -2:
+        raise ValueError(f"{field_name}는 0 초과 100 이하, 소수점 둘째 자리까지 입력해야 합니다.")
+    return number
 
 
 def _clean_records(records: list[dict]) -> list[dict]:
@@ -85,10 +122,22 @@ def page_index(request: Request, code: str = "005930", name: str = "삼성전자
         request=request,
         name="index.html",
         context={
-            "groups": gwansim.get_gwansim_groups_data(),
-            "kospi": gwansim.get_kospi_stocks(),
+            "groups": gwansim.get_gwansim_groups_data() or [],
+            "kospi": gwansim.get_kospi_stocks() or [],
             "init_code": code,
             "init_name": name,
+        },
+    )
+
+
+@router.get("/kospi", response_class=HTMLResponse)
+def page_kospi(request: Request):
+    """코스피 분석 페이지. DB에 저장된 데이터만 조회합니다."""
+    return templates.TemplateResponse(
+        request=request,
+        name="kospi.html",
+        context={
+            "page_data": kospi.get_kospi_page_data(),
         },
     )
 
@@ -105,6 +154,94 @@ def page_gwansim(request: Request):
     )
 
 
+@router.get("/deju", response_class=HTMLResponse)
+def page_deju(request: Request):
+    """대주가능 종목 탐색 페이지."""
+    return templates.TemplateResponse(
+        request=request,
+        name="deju.html",
+        context={},
+    )
+
+
+@router.get("/api/deju/stream")
+def api_deju_stream():
+    """대주가능 종목을 순차 조회하고 진행 상황을 SSE로 전달합니다."""
+    def event_stream():
+        for message in deju.scan_deju():
+            yield f"data: {json.dumps(message, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/api/deju/one")
+def api_deju_one(query: str = Query(..., min_length=1)):
+    """종목명 또는 종목코드로 한 종목의 대주 가능 여부를 조회합니다."""
+    keyword = query.strip()
+    if not keyword:
+        raise HTTPException(status_code=400, detail="종목명 또는 종목코드를 입력하세요.")
+
+    try:
+        symbols = deju.load_target_symbols()
+        by_code = {item["code"]: item for item in symbols}
+        for code in deju.SUPPLEMENTAL_STOCK_CODES:
+            by_code.setdefault(code, {"code": code, "name": code, "market": "기타"})
+
+        if keyword in by_code:
+            matches = [by_code[keyword]]
+        elif keyword.isdigit() and keyword.zfill(6) in by_code:
+            matches = [by_code[keyword.zfill(6)]]
+        else:
+            lowered = keyword.casefold()
+            matches = [item for item in symbols if lowered in item["name"].casefold()]
+
+        if not matches:
+            return {"matches": [], "message": "검색 결과가 없습니다."}
+        if len(matches) > 1:
+            return {"matches": [
+                {"stock_code": item["code"], "stock_name": item["name"], "market": item["market"]}
+                for item in matches
+            ]}
+
+        symbol = matches[0]
+        rows = deju._query_one(symbol["code"])
+        row = next(
+            (item for item in rows if deju._text(item.get("pdno")) in ("", symbol["code"])),
+            rows[0] if rows else {},
+        )
+        stock = {
+            "stock_code": deju._text(row.get("pdno")) or symbol["code"],
+            "stock_name": deju._text(row.get("prdt_name")) or symbol["name"],
+            "market": symbol["market"],
+            "lendable": deju._text(row.get("psbl_yn")).upper() == "Y",
+            "available_qty": deju._to_int(row.get("trad_psbl_qty2")),
+            "limit_qty": deju._to_int(row.get("lmt_qty1")),
+            "used_qty": deju._to_int(row.get("use_qty1")),
+        }
+        return {"stock": stock}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"대주가능 여부 조회 중 오류가 발생했습니다: {exc}")
+
+
+@router.get("/medo", response_class=HTMLResponse)
+def page_medo(request: Request):
+    """예약 매도 페이지."""
+    return templates.TemplateResponse(
+        request=request,
+        name="medo.html",
+        context={
+            "accounts": account.get_account_list(),
+        },
+    )
+
+
 @router.get("/account", response_class=HTMLResponse)
 def page_account(request: Request):
     return templates.TemplateResponse(
@@ -112,8 +249,168 @@ def page_account(request: Request):
         name="account.html",
         context={
             "accounts": account.get_account_list(),
+            "groups": gwansim.get_gwansim_groups_data() or [],
+            "kospi": gwansim.get_kospi_stocks() or [],
         },
     )
+
+
+@router.get("/order", response_class=HTMLResponse)
+def page_order(request: Request):
+    """누적 체결내역 페이지."""
+    today = date.today()
+    start_date = today - timedelta(days=365 * 5)
+    return templates.TemplateResponse(
+        request=request,
+        name="order.html",
+        context={
+            "accounts": order.get_account_list(),
+            "start_date": start_date.strftime("%Y-%m-%d"),
+            "end_date": today.strftime("%Y-%m-%d"),
+        },
+    )
+
+
+@router.get("/api/order")
+def api_get_order(
+    account_id: str = Query(..., min_length=1),
+    start_date: str = Query(...),
+    end_date: str = Query(...),
+):
+    """선택 계좌의 체결내역을 동기화하고 입력 기간의 DB 누적 내역을 반환."""
+    account_id = account_id.strip()
+    try:
+        start_value = date.fromisoformat(start_date)
+        end_value = date.fromisoformat(end_date)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="조회 시작일과 종료일은 YYYY-MM-DD 형식이어야 합니다.",
+        )
+
+    if start_value > end_value:
+        raise HTTPException(
+            status_code=400,
+            detail="조회 시작일은 종료일보다 늦을 수 없습니다.",
+        )
+
+    try:
+        result = order.get_order_page_data(
+            account_id=account_id,
+            start_date=start_value.isoformat(),
+            end_date=end_value.isoformat(),
+            sync=True,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"체결내역 조회 중 오류가 발생했습니다: {exc}",
+        )
+
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=502,
+            detail=result.get("error") or "체결내역 조회에 실패했습니다.",
+        )
+
+    result["orders"] = _clean_records(result.get("orders") or [])
+    return result
+
+
+# ============================================================
+# 예약 매도 API
+# ============================================================
+@router.get("/api/medo")
+def api_get_medo(
+    account_id: str | None = Query(default=None),
+    active_only: bool = Query(default=False),
+):
+    """예약 매도 목록을 반환합니다."""
+    rows = db.select_tb_medo(active_only=active_only, account_id=account_id)
+    return {"success": True, "reservations": _clean_records(rows or [])}
+
+
+@router.post("/api/medo")
+async def api_create_medo(request: Request):
+    """예약 매도를 등록하고 익절 지정가 주문을 접수합니다."""
+    payload = await _read_payload(request)
+    try:
+        account_id = str(payload.get("account_id") or "").strip()
+        stock_code = str(payload.get("stock_code") or payload.get("code") or "").strip().zfill(6)
+        stock_name = str(payload.get("stock_name") or payload.get("name") or "").strip()
+        position_type = str(payload.get("position_type") or "normal").strip().lower()
+        quantity = _strict_order_int(payload.get("reserve_qty", payload.get("quantity")), "예약 수량")
+        take_profit_price = _strict_order_int(payload.get("take_profit_price"), "익절 가격")
+        stop_loss_price = _strict_order_int(payload.get("stop_loss_price"), "손절 가격")
+        loan_date = str(payload.get("loan_date") or "").strip() or None
+        buy_datetime = str(payload.get("buy_datetime") or "").strip() or None
+        strategy = str(payload.get("strategy") or "").strip() or None
+
+        if not account_id:
+            raise ValueError("계좌를 선택하세요.")
+        if len(stock_code) != 6 or not stock_code.isdigit():
+            raise ValueError("종목코드는 숫자 6자리여야 합니다.")
+        if not stock_name:
+            raise ValueError("종목명이 필요합니다.")
+        if position_type not in ("normal", "short"):
+            raise ValueError("보유 유형은 normal 또는 short여야 합니다.")
+        if position_type == "short" and not loan_date:
+            raise ValueError("대주 예약에는 대출일자가 필요합니다.")
+        if position_type == "normal" and not buy_datetime:
+            raise ValueError("일반 매수 예약에는 매수 체결일시가 필요합니다.")
+
+        reserve_id = db.insert_tb_medo(
+            account_id=account_id, stock_code=stock_code, stock_name=stock_name,
+            reserve_qty=quantity, take_profit_price=take_profit_price,
+            stop_loss_price=stop_loss_price, strategy=strategy,
+            position_type=position_type, loan_date=loan_date,
+            buy_datetime=buy_datetime,
+        )
+        if not reserve_id:
+            raise RuntimeError("예약 매도 DB 등록에 실패했습니다.")
+
+        try:
+            order_result = medo.start_reservation(int(reserve_id))
+        except Exception as exc:
+            # 주문 접수 결과가 불명확할 수 있으므로 자동 재전송하지 않습니다.
+            db.update_tb_medo(
+                int(reserve_id), status="ERROR",
+                completed_reason=f"초기 익절 주문 처리 오류: {exc}",
+            )
+            raise RuntimeError(
+                f"예약은 등록됐으나 초기 익절 주문 처리에 실패했습니다. "
+                f"예약번호: {reserve_id}. 계좌 주문내역을 확인하세요. ({exc})"
+            ) from exc
+
+        medo.ensure_monitoring_started()
+        saved = db.select_tb_medo_one(int(reserve_id))
+        return {
+            "success": True, "reserve_id": int(reserve_id),
+            "order": order_result, "reservation": _clean_records([saved])[0] if saved else None,
+        }
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.post("/api/medo/{reserve_id}/cancel")
+def api_cancel_medo(reserve_id: int):
+    """예약 매도 취소를 요청합니다."""
+    try:
+        return medo.cancel_reservation(reserve_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"예약 매도 취소 실패: {exc}")
+
+
+
+
+@router.on_event("startup")
+def startup_medo_monitor():
+    """서버 재시작 후 미완료 예약 감시를 복원합니다."""
+    medo.ensure_monitoring_started()
 
 
 # ============================================================
@@ -139,6 +436,325 @@ def api_get_account_balance(account_id: str = Query(...)):
 
     return result
 
+
+@router.get("/api/account/hoga")
+def api_get_account_hoga(account_id: str = Query(...), code: str = Query(...)):
+    try:
+        return account.get_stock_hoga(account_id, code)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+@router.get("/api/account/orders")
+def api_get_account_orders(
+    account_id: str = Query(...),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
+):
+    result = account.get_account_orders(account_id, start_date, end_date)
+
+    if not result.get("success"):
+        raise HTTPException(status_code=502, detail=result.get("error") or "주문내역 조회에 실패했습니다.")
+    return result
+
+
+@router.post("/api/account/order")
+async def api_place_account_order(request: Request):
+    payload = await _read_payload(request)
+    try:
+        result = account.place_order(
+            account_id=str(payload.get("account_id") or "").strip(),
+            stock_code=str(payload.get("stock_code") or "").strip(),
+            side=str(payload.get("side") or "").strip(),
+            quantity=_strict_order_int(payload.get("quantity"), "주문 수량"),
+            price_type=str(payload.get("price_type") or "").strip(),
+            price=(_strict_order_int(payload.get("price"), "주문 가격") if payload.get("price") not in (None, "") else None),
+            order_type=str(payload.get("order_type") or "normal").strip(),
+            loan_date=str(payload.get("loan_date") or "").strip(),
+        )
+        return result
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        # 주문 요청은 서버가 접수했는지 불명확할 수 있으므로 자동 재전송하지 않습니다.
+        raise HTTPException(status_code=502, detail=f"주문 API 처리 실패: {exc}")
+
+
+@router.post("/api/mesu/order")
+async def api_place_buy_orders(request: Request):
+    """여러 종목의 공통 매수 주문을 실행합니다."""
+    payload = await _read_payload(request)
+    try:
+        account_id = str(payload.get("account_id") or "").strip()
+        stocks = payload.get("stocks")
+        if not isinstance(stocks, list):
+            raise ValueError("매수 종목 목록(stocks)이 필요합니다.")
+
+        quantity = _strict_order_int(payload.get("quantity", 1), "주문 수량")
+        price_type = str(payload.get("price_type") or "market").strip()
+        raw_price = payload.get("price")
+        price = (
+            _strict_order_int(raw_price, "주문 가격")
+            if raw_price not in (None, "") else None
+        )
+        order_type = str(payload.get("order_type") or "normal").strip()
+        strategy = str(payload.get("strategy") or "").strip()
+        take_profit_pct = _strict_order_pct(payload.get("take_profit_pct"), "익절률")
+        stop_loss_pct = _strict_order_pct(payload.get("stop_loss_pct"), "손절률")
+        if stop_loss_pct is not None and take_profit_pct is None:
+            raise ValueError("손절가를 입력하려면 익절가도 입력하세요.")
+        period_enabled = payload.get("period_medo_enabled") is True
+        raw_days = payload.get("period_medo_days")
+        period_days = _strict_order_int(raw_days, "기간 만료 매도 일수") if period_enabled and raw_days not in (None, "") else None
+        if period_enabled and period_days is None:
+            raise ValueError("기간 만료 매도 일수를 입력하세요.")
+
+        return mesu.place_buy_orders(
+            account_id=account_id,
+            stocks=stocks,
+            quantity=quantity,
+            price_type=price_type,
+            price=price,
+            order_type=order_type,
+            strategy=strategy,
+            period_medo_enabled=period_enabled,
+            period_medo_days=period_days,
+            take_profit_pct=take_profit_pct,
+            stop_loss_pct=stop_loss_pct,
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        # 주문 접수 여부가 불명확한 경우 자동 재전송하지 않습니다.
+        raise HTTPException(status_code=502, detail=f"일괄 매수 처리 실패: {exc}")
+
+
+# ============================================================
+# 전략별 자동매매 API
+# ============================================================
+@router.post("/api/strategy/auto-trade")
+async def api_strategy_auto_trade(request: Request):
+    """화면에서 선택한 종목을 전략 모듈에 전달해 자동매매를 실행합니다."""
+    payload = await _read_payload(request)
+    strategy_title = str(payload.get("strategy") or "").strip()
+    strategy_id = "".join(ch for ch in strategy_title if ch.isdigit())
+    if not strategy_id:
+        raise HTTPException(status_code=400, detail="전략 번호를 확인할 수 없습니다.")
+    if strategy_id != "001":
+        raise HTTPException(status_code=400, detail=f"지원하지 않는 자동매매 전략입니다: {strategy_id}")
+
+    account_id = str(payload.get("account_id") or "").strip()
+    stocks = payload.get("stocks")
+    mode = str(payload.get("mode") or "buy").strip().lower()
+    if not account_id:
+        raise HTTPException(status_code=400, detail="자동매매 계좌를 선택해 주세요.")
+    if not isinstance(stocks, list):
+        raise HTTPException(status_code=400, detail="선택 종목 목록(stocks)이 필요합니다.")
+
+    try:
+        result = st_001.execute_strategy(account_id, stocks, mode=mode)
+        return result
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        # 주문 요청이 증권사에 접수됐는지 불명확한 경우 자동 재전송하지 않습니다.
+        raise HTTPException(status_code=502, detail=f"001전략 자동매매 처리 실패: {exc}")
+
+
+@router.post("/api/mesu/loan-sell")
+async def api_place_loan_sell_orders(request: Request):
+    """체크된 여러 종목에 대해 매도 1~3호가 지정가로 대주 신규 매도를 실행합니다."""
+    payload = await _read_payload(request)
+    try:
+        account_id = str(payload.get("account_id") or "").strip()
+        stocks = payload.get("stocks")
+        if not isinstance(stocks, list):
+            raise ValueError("대주매도 종목 목록(stocks)이 필요합니다.")
+        quantity = _strict_order_int(payload.get("quantity", 1), "주문 수량")
+        strategy = str(payload.get("strategy") or "").strip()
+        take_profit_pct = _strict_order_pct(payload.get("take_profit_pct"), "익절률")
+        stop_loss_pct = _strict_order_pct(payload.get("stop_loss_pct"), "손절률")
+        if stop_loss_pct is not None and take_profit_pct is None:
+            raise ValueError("손절가를 입력하려면 익절가도 입력하세요.")
+        period_enabled = payload.get("period_medo_enabled") is True
+        raw_days = payload.get("period_medo_days")
+        period_days = _strict_order_int(raw_days, "기간 만료 매도 일수") if period_enabled and raw_days not in (None, "") else None
+        if period_enabled and period_days is None:
+            raise ValueError("기간 만료 매도 일수를 입력하세요.")
+        return mesu.place_loan_sell_orders(
+            account_id=account_id,
+            stocks=stocks,
+            quantity=quantity,
+            strategy=strategy,
+            period_medo_enabled=period_enabled,
+            period_medo_days=period_days,
+            take_profit_pct=take_profit_pct,
+            stop_loss_pct=stop_loss_pct,
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        # 주문 접수 여부가 불명확한 경우 자동 재전송하지 않습니다.
+        raise HTTPException(status_code=502, detail=f"일괄 대주매도 처리 실패: {exc}")
+
+
+@router.post("/api/account/order/modify")
+async def api_modify_account_order(request: Request):
+    payload = await _read_payload(request)
+    try:
+        result = account.revise_cancel_order(
+            account_id=str(payload.get("account_id") or "").strip(),
+            order=payload.get("order") or {},
+            action="modify",
+            quantity=_strict_order_int(payload.get("quantity"), "주문 수량"),
+            price=(_strict_order_int(payload.get("price"), "주문 가격") if payload.get("price") not in (None, "") else None),
+        )
+        return result
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"주문 정정 실패: {exc}")
+
+
+@router.post("/api/account/order/cancel")
+async def api_cancel_account_order(request: Request):
+    payload = await _read_payload(request)
+    try:
+        result = account.revise_cancel_order(
+            account_id=str(payload.get("account_id") or "").strip(),
+            order=payload.get("order") or {},
+            action="cancel",
+            quantity=_strict_order_int(payload.get("quantity"), "주문 수량"),
+        )
+        return result
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"주문 취소 실패: {exc}")
+
+
+
+
+
+@router.websocket("/ws/account")
+async def ws_account(websocket: WebSocket):
+    """계좌 화면과 예약매도가 계좌별 단일 KIS upstream을 공유합니다."""
+    import asyncio
+    import uuid
+
+    await websocket.accept()
+    upstream = None
+    try:
+        first = await websocket.receive_json()
+        account_id = str(first.get("account_id") or "").strip()
+        code = str(first.get("code") or "").strip().zfill(6)
+        if not account_id or len(code) != 6 or not code.isdigit():
+            raise ValueError("계좌 또는 종목코드가 올바르지 않습니다.")
+
+        client_id = f"account-page-{uuid.uuid4().hex}"
+        # 새 계좌 화면이 연결되면 이전 계좌 화면 구독만 인계 해제합니다.
+        # medo 등 다른 소비자의 구독은 그대로 유지합니다.
+        upstream = await asyncio.to_thread(account.claim_shared_kis_account_page, account_id, client_id)
+        await asyncio.to_thread(upstream.subscribe, code)
+
+        # 새 연결 시 account.html에서 전달한 화면 내 관심종목도 구독합니다.
+        initial_watch_codes = first.get("watch_codes") or []
+        if isinstance(initial_watch_codes, list):
+            for watch_code in initial_watch_codes:
+                watch_code = str(watch_code or "").strip().zfill(6)
+                if len(watch_code) == 6 and watch_code.isdigit() and watch_code != code:
+                    await asyncio.to_thread(upstream.subscribe, watch_code)
+
+        await websocket.send_json({"type": "connected", "account_id": account_id, "stock_code": code})
+
+        snapshot_generation = 0
+        realtime_hoga_received = set()
+
+        async def send_hoga_snapshot(stock_code: str, generation: int):
+            try:
+                snapshot = await asyncio.to_thread(account.get_stock_hoga, account_id, stock_code)
+                if generation != snapshot_generation or stock_code in realtime_hoga_received:
+                    return
+                await websocket.send_json({
+                    "type": "hoga", "stock_code": stock_code,
+                    "current_price": snapshot.get("current_price", 0),
+                    "change_rate": snapshot.get("change_rate", 0),
+                    "ask": snapshot.get("ask", {}), "bid": snapshot.get("bid", {}),
+                    "total_ask_quantity": snapshot.get("total_ask_quantity", 0),
+                    "total_bid_quantity": snapshot.get("total_bid_quantity", 0),
+                })
+            except Exception as exc:
+                if generation == snapshot_generation:
+                    await websocket.send_json({"type": "snapshot_error", "stock_code": stock_code, "message": str(exc)})
+
+        def schedule_hoga_snapshot(stock_code: str):
+            asyncio.create_task(send_hoga_snapshot(stock_code, snapshot_generation))
+
+        schedule_hoga_snapshot(code)
+        for watch_code in initial_watch_codes:
+            watch_code = str(watch_code or "").strip().zfill(6)
+            if len(watch_code) == 6 and watch_code.isdigit() and watch_code != code:
+                schedule_hoga_snapshot(watch_code)
+        while True:
+            try:
+                message = await asyncio.wait_for(websocket.receive_json(), timeout=0.05)
+                action = message.get("action")
+                if action == "subscribe":
+                    new_code = str(message.get("code") or "").strip().zfill(6)
+                    if len(new_code) != 6 or not new_code.isdigit():
+                        await websocket.send_json({"type": "error", "message": "잘못된 종목코드입니다."})
+                        continue
+                    if code != new_code:
+                        await asyncio.to_thread(upstream.unsubscribe, code)
+                        code = new_code
+                        await asyncio.to_thread(upstream.subscribe, code)
+                        await websocket.send_json({"type": "subscribed", "stock_code": code})
+                        schedule_hoga_snapshot(code)
+                elif action in ("watch_subscribe", "watch_unsubscribe"):
+                    watch_codes = message.get("codes") or []
+                    if not isinstance(watch_codes, list):
+                        continue
+                    subscribe_method = action == "watch_subscribe"
+                    for watch_code in watch_codes:
+                        watch_code = str(watch_code or "").strip().zfill(6)
+                        if len(watch_code) != 6 or not watch_code.isdigit() or watch_code == code:
+                            continue
+                        if subscribe_method:
+                            await asyncio.to_thread(upstream.subscribe, watch_code)
+                        else:
+                            await asyncio.to_thread(upstream.unsubscribe, watch_code)
+            except asyncio.TimeoutError:
+                pass
+
+            data = await asyncio.to_thread(upstream.receive, 0.1)
+            if data:
+                if data.get("type") == "hoga":
+                    # 실시간 H0STASP0 호가에는 현재가가 포함되지 않습니다.
+                    # 현재가가 포함된 REST 초기 스냅샷이 도착하기 전에
+                    # 호가 이벤트만 수신됐다는 이유로 스냅샷을 취소하면
+                    # 해당 종목의 현재가가 늦게 표시되거나 '-'로 남을 수 있습니다.
+                    snapshot_price = data.get("current_price")
+                    try:
+                        has_current_price = float(snapshot_price or 0) > 0
+                    except (TypeError, ValueError):
+                        has_current_price = False
+                    if has_current_price:
+                        realtime_hoga_received.add(
+                            str(data.get("stock_code") or "").zfill(6)
+                        )
+                if data.get("type") not in ("shared_connected",):
+                    await websocket.send_json(data)
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        try:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+        except Exception:
+            pass
+    finally:
+        if upstream is not None:
+            try:
+                await asyncio.to_thread(upstream.close)
+            except Exception:
+                pass
 
 # ============================================================
 # 1. 관심종목 API (/gwansim/...)
@@ -231,6 +847,21 @@ def api_get_ilbong(code: str, days: int = 150, refresh: bool = False):
     return {"code": c, "list_ilbong": records}
 
 
+@router.get("/api/ilbong/db")
+def api_get_ilbong_from_db(code: str, days: int = 150):
+    """차트 전용 조회 API. 외부 API를 호출하지 않고 PostgreSQL 저장 데이터만 반환."""
+    c = str(code or "").strip().zfill(6)
+    if not c.isdigit() or len(c) != 6:
+        raise HTTPException(status_code=400, detail="종목코드는 숫자 6자리여야 합니다.")
+    try:
+        limit = max(1, min(int(days), 500))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="조회 일수는 1~500 사이여야 합니다.")
+
+    rows = db.select_tb_ilbong(code=c, limit=limit)
+    return {"code": c, "list_ilbong": rows, "count": len(rows)}
+
+
 @router.post("/ilbong/refresh")
 async def api_refresh_ilbong(request: Request):
     payload = await _read_payload(request)
@@ -253,10 +884,18 @@ def page_collect_ilbong(request: Request):
     )
 
 
+@router.get("/api/collect/ilbong/target-count")
+def api_collect_ilbong_target_count():
+    """tb_kospi에 등록된 일봉 수집 대상 종목 수."""
+    rows = db.select_tb_kospi_name()
+    return {"count": len(rows)}
+
+
 @router.post("/api/collect/ilbong/start")
 async def api_collect_ilbong_start(request: Request):
     payload = await _read_payload(request)
     days_raw = payload.get("days", 1)
+    start_index_raw = payload.get("start_index", 1)
 
     try:
         days = int(days_raw)
@@ -272,7 +911,22 @@ async def api_collect_ilbong_start(request: Request):
             detail="수집 일수는 1~500 사이여야 합니다.",
         )
 
-    result = collect.start_collection(days=days)
+    try:
+        start_index = int(start_index_raw)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="시작 순번은 정수여야 합니다.",
+        )
+
+    total = len(db.select_tb_kospi_name())
+    if not 1 <= start_index <= total:
+        raise HTTPException(
+            status_code=400,
+            detail=f"시작 순번은 1~{total} 사이여야 합니다.",
+        )
+
+    result = collect.start_collection(days=days, start_index=start_index)
 
     if not result.get("success"):
         raise HTTPException(
@@ -287,6 +941,17 @@ async def api_collect_ilbong_start(request: Request):
 
 
 
+
+
+@router.post("/api/collect/ilbong/stop")
+def api_collect_ilbong_stop():
+    result = collect.stop_collection()
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=409,
+            detail=result.get("message", "일봉 수집을 중단하지 못했습니다."),
+        )
+    return result
 
 
 @router.get("/api/collect/ilbong/stream")
@@ -818,8 +1483,8 @@ def page_fin(request: Request, code: str = "005930", name: str = "삼성전자")
         request=request,
         name="fin.html",
         context={
-            "groups": gwansim.get_gwansim_groups_data(),
-            "kospi": gwansim.get_kospi_stocks(),
+            "groups": gwansim.get_gwansim_groups_data() or [],
+            "kospi": gwansim.get_kospi_stocks() or [],
             "init_code": str(code).zfill(6),
             "init_name": name,
         },
@@ -836,8 +1501,8 @@ def page_fin(request: Request, code: str = "005930", name: str = "삼성전자")
         request=request,
         name="fin.html",
         context={
-            "groups": gwansim.get_gwansim_groups_data(),
-            "kospi": gwansim.get_kospi_stocks(),
+            "groups": gwansim.get_gwansim_groups_data() or [],
+            "kospi": gwansim.get_kospi_stocks() or [],
             "init_code": str(code).zfill(6),
             "init_name": name,
         },
@@ -1019,6 +1684,20 @@ def page_st_macd(request: Request, mode: str = "buy"):
     )
 
 
+@router.get("/st_001", response_class=HTMLResponse)
+def page_st_001(request: Request, mode: str = "buy"):
+    """001전략 전용 화면을 표시합니다."""
+    return templates.TemplateResponse(
+        request=request,
+        name="strategy/st_001.html",
+        context={
+            "strategy_title": "001전략",
+            "mode": mode,
+            "strategy_config": st_001.get_strategy_config(),
+        },
+    )
+
+
 @router.get("/st_macd_data")
 def api_st_macd_data(mode: str = "buy", codes: str | None = Query(default=None)):
     if codes:
@@ -1052,9 +1731,38 @@ def page_st_macd(request: Request, mode: str = "buy"):
 
 
 
+@router.post("/api/hoga/session/start")
+async def api_hoga_session_start(request: Request):
+    payload = await _read_payload(request)
+    try:
+        return hoga.start_hoga_client(payload.get("client_id"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/api/hoga/session/status")
+async def api_hoga_session_status():
+    return hoga.hoga_session_status()
+
+
+@router.post("/api/hoga/session/heartbeat")
+async def api_hoga_session_heartbeat(request: Request):
+    payload = await _read_payload(request)
+    try:
+        return hoga.heartbeat_hoga_client(payload.get("client_id"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/api/hoga/session/stop")
+async def api_hoga_session_stop(request: Request):
+    payload = await _read_payload(request)
+    return hoga.release_hoga_client(payload.get("client_id"))
+
+
 @router.get("/st_hoga", response_class=HTMLResponse)
 def page_st_hoga(request: Request, mode: str = "buy"):
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request=request,
         name="strategy/st_hoga.html",
         context={
@@ -1063,6 +1771,8 @@ def page_st_hoga(request: Request, mode: str = "buy"):
             "mode": mode,
         },
     )
+
+    return response
 
 
 @router.get("/st_hoga_data")

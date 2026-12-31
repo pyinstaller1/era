@@ -97,14 +97,14 @@ def get_status():
 # 일봉 작업 초기화
 # ============================================================
 
-def _reset_job(days):
+def _reset_job(days, start_index=1):
     _job.update({
         "running": True,
         "status": "starting",
         "days": days,
         "total": 0,
-        "completed": 0,
-        "current_index": 0,
+        "completed": start_index - 1,
+        "current_index": start_index - 1,
         "current_code": None,
         "current_name": None,
         "error": None,
@@ -156,6 +156,7 @@ def _run_collection(days, start_index):
 
         emit(f"일봉 수집 시작 ({days}일)")
         emit(f"수집 대상: {total}개 종목")
+        emit(f"시작 순번: {start_index}")
 
         if _stop_event.is_set():
             return
@@ -239,18 +240,19 @@ def _run_collection(days, start_index):
 
         with _lock:
 
-            next_days = _pending_start
+            next_start = _pending_start
 
-            if next_days is not None:
+            if next_start is not None:
 
                 _pending_start = None
+                next_days, next_index = next_start
                 _stop_event.clear()
 
-                _reset_job(next_days)
+                _reset_job(next_days, next_index)
 
                 _worker = threading.Thread(
                     target=_run_collection,
-                    args=(next_days, 1),
+                    args=(next_days, next_index),
                     daemon=True,
                     name="ilbong-collector",
                 )
@@ -266,8 +268,8 @@ def _run_collection(days, start_index):
 # 일봉 수집 시작 및 재시작
 # ============================================================
 
-def start_collection(days=1):
-    """새 수집 시작 또는 기존 작업 재시작."""
+def start_collection(days=1, start_index=1):
+    """새 수집 시작 또는 지정 순번부터 기존 작업 재시작."""
 
     global _worker
     global _pending_start
@@ -287,17 +289,31 @@ def start_collection(days=1):
             "message": "수집 일수는 1~500 사이여야 합니다.",
         }
 
+    try:
+        start_index = int(start_index)
+    except (TypeError, ValueError):
+        return {"success": False, "message": "시작 순번은 정수여야 합니다."}
+
+    rows = db.select_tb_kospi_name()
+    total = len(rows)
+    if total == 0:
+        return {"success": False, "message": "tb_kospi에 수집할 종목이 없습니다."}
+    if not 1 <= start_index <= total:
+        return {
+            "success": False,
+            "message": f"시작 순번은 1~{total} 사이여야 합니다.",
+        }
+
     with _lock:
 
         if _job["running"]:
 
-            _pending_start = days
+            _pending_start = (days, start_index)
             _stop_event.set()
             _job["status"] = "restarting"
 
             emit(
-                "재시작 요청 접수: 기존 종목을 중단하고 "
-                "새 수집을 처음부터 시작합니다."
+                f"재시작 요청 접수: 기존 작업을 중단하고 {start_index}번 종목부터 시작합니다."
             )
 
             return {
@@ -309,11 +325,11 @@ def start_collection(days=1):
         _stop_event.clear()
         _pending_start = None
 
-        _reset_job(days)
+        _reset_job(days, start_index)
 
         _worker = threading.Thread(
             target=_run_collection,
-            args=(days, 1),
+            args=(days, start_index),
             daemon=True,
             name="ilbong-collector",
         )
@@ -682,6 +698,29 @@ def get_jisu_status():
         return dict(_jisu_job)
 
 
+class _JisuLogStream:
+    """지수 수집 중 ilbong.py의 print 로그를 SSE 화면으로 전달합니다."""
+    def __init__(self):
+        self._buffer = ""
+
+    def write(self, value):
+        if not value:
+            return 0
+        self._buffer += str(value)
+        while "\n" in self._buffer:
+            line, self._buffer = self._buffer.split("\n", 1)
+            line = line.strip()
+            if line:
+                emit_jisu(line)
+        return len(value)
+
+    def flush(self):
+        line = self._buffer.strip()
+        if line:
+            emit_jisu(line)
+        self._buffer = ""
+
+
 def _run_jisu_collection(days):
     global _jisu_worker
     try:
@@ -704,7 +743,8 @@ def _run_jisu_collection(days):
                 _jisu_job.update({"current_index": i, "current_name": target})
             emit_jisu(f"[{i}/{total}] {target} 수집 ({days}일)")
             try:
-                # 지수 저장 함수 내부의 [DB] 등 콘솔 print는 화면/콘솔에 출력하지 않는다.
+                # ilbong.py 내부의 상세 테스트/디버그 출력은 화면에 표시하지 않습니다.
+                # 지수 수집 화면에는 위의 [현재순번/전체] 진행 로그만 표시합니다.
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                     df = ilbong.get_jisu(
                         code=target, days=days, save_db=True
@@ -726,7 +766,6 @@ def _run_jisu_collection(days):
             _jisu_job["status"] = "completed"
             success = _jisu_job["success"]
             failed = _jisu_job["failed"]
-        emit_jisu(f"지수 수집 완료 (성공 {success} / 실패 {failed})")
 
     except Exception as e:
         with _jisu_lock:

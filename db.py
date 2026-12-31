@@ -1,5 +1,6 @@
-﻿import os
+import os
 import math
+import json
 import pandas as pd
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
@@ -14,7 +15,7 @@ DB_NAME = "db_ls"
 DATABASE_URL = os.environ.get("DATABASE_URL") # 렌더는 Neon DB
 
 if not DATABASE_URL:
-    if 1==1: # PC에서 0이면 로컬 DB, 1이면 Neon DB
+    if 1==0: # PC에서 0이면 로컬 DB, 1이면 Neon DB
         DATABASE_URL = 'postgresql://neondb_owner:npg_9FPhOq8tUscR@ep-fancy-dream-bfqzzcju-pooler.c-5.us-west-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require'
 
 
@@ -522,6 +523,8 @@ def create_tb_jisu(verbose: bool = False) -> bool:
     try:
         with engine.begin() as conn:
             conn.execute(text(sql))
+            # 기존 tb_jisu 테이블에도 신규 컬럼을 반영합니다.
+            conn.execute(text('ALTER TABLE tb_jisu ADD COLUMN IF NOT EXISTS "프로그램" DOUBLE PRECISION'))
             conn.execute(text("CREATE INDEX IF NOT EXISTS idx_jisu_code_date ON tb_jisu (code, date)"))
         if verbose:
             print("PostgreSQL: tb_jisu 테이블 준비 완료")
@@ -1202,6 +1205,27 @@ def create_tb_hoga(verbose: bool = False) -> bool:
         return False
 
 
+def delete_tb_hoga(code=None, verbose: bool = False) -> bool:
+    """tb_hoga 데이터를 삭제합니다. code 지정 시 해당 종목만, 미지정 시 전체 데이터를 삭제합니다."""
+    try:
+        with engine.begin() as conn:
+            if code is None:
+                result = conn.execute(text("DELETE FROM tb_hoga"))
+            else:
+                result = conn.execute(
+                    text("DELETE FROM tb_hoga WHERE code = :code"),
+                    {"code": str(code).zfill(6)},
+                )
+
+        if verbose:
+            target = "전체" if code is None else str(code).zfill(6)
+            print(f"PostgreSQL: tb_hoga 삭제 완료 [{target}] ({result.rowcount}건)")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_hoga 삭제 오류: {e}")
+        return False
+
+
 def _normalize_hoga_row(code: str, data: dict) -> dict:
     c = str(code).zfill(6)
     row = {"code": c}
@@ -1358,7 +1382,16 @@ def select_st_hoga(mode: str):
             a.code,
             b."종목명" AS name,
             {cols},
-            TO_CHAR(a.updated_at, 'HH24:MI:SS') AS updated_at,
+            TO_CHAR(a.updated_at, 'MM-DD') || '(' ||
+                CASE EXTRACT(DOW FROM a.updated_at)
+                    WHEN 0 THEN '일'
+                    WHEN 1 THEN '월'
+                    WHEN 2 THEN '화'
+                    WHEN 3 THEN '수'
+                    WHEN 4 THEN '목'
+                    WHEN 5 THEN '금'
+                    WHEN 6 THEN '토'
+                END || ') ' || TO_CHAR(a.updated_at, 'HH24:MI') AS updated_at,
             GREATEST({', '.join(all_rem_cols)}) AS max_rem
         FROM tb_hoga a
         INNER JOIN tb_kospi b ON a.code = b."코드"
@@ -3803,3 +3836,746 @@ def select_tb_ilbong_date():
     except Exception as e:
         print(f"PostgreSQL 일봉 저장 현황 조회 오류: {e}", flush=True)
         return []
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# ============================================================
+# 주문 체결 내역 테이블
+# ============================================================
+
+def create_tb_order(verbose: bool = False) -> bool:
+    """API 원본 체결 데이터를 저장하는 tb_order 테이블 생성."""
+
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_order (
+            id BIGSERIAL PRIMARY KEY,
+            account_id VARCHAR(30) NOT NULL,
+            order_date DATE,
+            raw_hash VARCHAR(64) NOT NULL,
+            raw_data JSONB NOT NULL,
+            saved_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+            UNIQUE (account_id, raw_hash)
+        )
+    """
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text("""
+                CREATE INDEX IF NOT EXISTS idx_order_account_date
+                ON tb_order (account_id, order_date)
+            """))
+
+        if verbose:
+            print("PostgreSQL: tb_order 테이블 준비 완료")
+
+        return True
+
+    except Exception as e:
+        print(f"PostgreSQL tb_order 생성 오류: {e}")
+        return False
+
+
+def insert_tb_order(account_id, order_data, verbose: bool = False) -> bool:
+    """API에서 받은 체결 데이터를 원본 JSON 형태로 저장."""
+
+    import hashlib
+    import json
+
+    if not account_id or not order_data:
+        return False
+
+    if isinstance(order_data, dict):
+        records = [order_data]
+    else:
+        records = list(order_data)
+
+    rows = []
+
+    for item in records:
+        if not isinstance(item, dict):
+            continue
+
+        raw_json = json.dumps(
+            item,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str
+        )
+
+        raw_hash = hashlib.sha256(
+            raw_json.encode("utf-8")
+        ).hexdigest()
+
+        raw_date = item.get("ord_dt")
+        order_date = None
+
+        if raw_date:
+            d = str(raw_date).replace("-", "")[:8]
+
+            if len(d) == 8 and d.isdigit():
+                order_date = (
+                    f"{d[:4]}-{d[4:6]}-{d[6:8]}"
+                )
+
+        rows.append({
+            "account_id": str(account_id),
+            "order_date": order_date,
+            "raw_hash": raw_hash,
+            "raw_data": raw_json
+        })
+
+    if not rows:
+        return False
+
+    try:
+        if not create_tb_order(verbose=verbose):
+            return False
+
+        sql = text("""
+            INSERT INTO tb_order (
+                account_id,
+                order_date,
+                raw_hash,
+                raw_data
+            )
+            VALUES (
+                :account_id,
+                :order_date,
+                :raw_hash,
+                CAST(:raw_data AS JSONB)
+            )
+            ON CONFLICT (account_id, raw_hash)
+            DO NOTHING
+        """)
+
+        with engine.begin() as conn:
+            result = conn.execute(sql, rows)
+
+        if verbose:
+            print(
+                f"PostgreSQL: tb_order 저장 완료 "
+                f"({result.rowcount}건 신규)"
+            )
+
+        return True
+
+    except Exception as e:
+        print(f"PostgreSQL tb_order 저장 오류: {e}")
+        return False
+
+
+def select_tb_order(account_id, start_date=None, end_date=None):
+    """계좌별 체결 원본 데이터 조회."""
+
+    params = {"account_id": str(account_id)}
+    where = ["account_id = :account_id"]
+
+    if start_date:
+        params["start_date"] = str(start_date).replace("-", "")
+        where.append(
+            "order_date >= TO_DATE(:start_date, 'YYYYMMDD')"
+        )
+
+    if end_date:
+        params["end_date"] = str(end_date).replace("-", "")
+        where.append(
+            "order_date <= TO_DATE(:end_date, 'YYYYMMDD')"
+        )
+
+    sql = text(f"""
+        SELECT
+            id,
+            account_id,
+            order_date,
+            raw_data,
+            saved_at
+        FROM tb_order
+        WHERE {" AND ".join(where)}
+        ORDER BY order_date DESC NULLS LAST, id DESC
+    """)
+
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(sql, params).mappings().all()
+
+        return [dict(row) for row in rows]
+
+    except Exception as e:
+        print(f"PostgreSQL tb_order 조회 오류: {e}")
+        return []
+
+
+# ============================================================
+# 예약 매도 테이블 (tb_medo)
+# ============================================================
+
+def create_tb_medo(verbose: bool = False) -> bool:
+    """예약 매도 정보를 저장하는 tb_medo 테이블을 생성합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_medo (
+            id BIGSERIAL PRIMARY KEY,
+            account_id VARCHAR(50) NOT NULL,
+            stock_code VARCHAR(6) NOT NULL,
+            stock_name VARCHAR(100) NOT NULL,
+            position_type VARCHAR(20) NOT NULL DEFAULT 'normal',
+            loan_date VARCHAR(8),
+            buy_datetime TIMESTAMP,
+            reserve_qty INTEGER NOT NULL,
+            remaining_qty INTEGER NOT NULL,
+            take_profit_price NUMERIC(12, 2) NOT NULL,
+            stop_loss_price NUMERIC(12, 2) NOT NULL,
+            sell_order_no VARCHAR(30),
+            sell_order_nos JSONB NOT NULL DEFAULT '[]'::jsonb,
+            strategy TEXT,
+            status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            completed_at TIMESTAMPTZ,
+            completed_reason TEXT,
+            next_retry_at TIMESTAMPTZ
+        )
+    """
+
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            # 기존 테이블에도 일반/대주 구분 컬럼을 안전하게 추가합니다.
+            conn.execute(text("ALTER TABLE tb_medo ADD COLUMN IF NOT EXISTS position_type VARCHAR(20) NOT NULL DEFAULT 'normal'"))
+            conn.execute(text("ALTER TABLE tb_medo ALTER COLUMN position_type SET DEFAULT 'normal'"))
+            conn.execute(text("ALTER TABLE tb_medo ADD COLUMN IF NOT EXISTS loan_date VARCHAR(8)"))
+            conn.execute(text("ALTER TABLE tb_medo ADD COLUMN IF NOT EXISTS buy_datetime TIMESTAMP"))
+            conn.execute(text("ALTER TABLE tb_medo ADD COLUMN IF NOT EXISTS sell_order_nos JSONB NOT NULL DEFAULT '[]'::jsonb"))
+            conn.execute(text("ALTER TABLE tb_medo ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMPTZ"))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS tb_medo_fill (
+                    id BIGSERIAL PRIMARY KEY,
+                    reserve_id BIGINT NOT NULL REFERENCES tb_medo(id) ON DELETE CASCADE,
+                    execution_key VARCHAR(160) NOT NULL,
+                    order_no VARCHAR(30) NOT NULL,
+                    execution_date VARCHAR(8),
+                    execution_time VARCHAR(12),
+                    execution_quantity INTEGER NOT NULL,
+                    execution_price NUMERIC(14, 4) NOT NULL,
+                    raw_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (reserve_id, execution_key)
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_medo_fill_reserve ON tb_medo_fill (reserve_id)"))
+            conn.execute(text("""
+                CREATE INDEX IF NOT EXISTS idx_medo_status
+                ON tb_medo (status)
+            """))
+            conn.execute(text("""
+                CREATE INDEX IF NOT EXISTS idx_medo_account_stock
+                ON tb_medo (account_id, stock_code)
+            """))
+
+        if verbose:
+            print("PostgreSQL: tb_medo 테이블 준비 완료")
+        return True
+
+    except Exception as e:
+        print(f"PostgreSQL tb_medo 생성 오류: {e}")
+        return False
+
+
+def insert_tb_medo(
+    account_id,
+    stock_code,
+    stock_name,
+    reserve_qty,
+    take_profit_price,
+    stop_loss_price,
+    strategy=None,
+    position_type="normal",
+    loan_date=None,
+    buy_datetime=None,
+    verbose: bool = False,
+):
+    """예약 매도 정보를 등록하고 생성된 예약 ID를 반환합니다."""
+    try:
+        code = str(stock_code).strip().zfill(6)
+        qty = int(reserve_qty)
+
+        if not str(account_id).strip():
+            raise ValueError("account_id가 비어 있습니다.")
+        if len(code) != 6 or not code.isdigit():
+            raise ValueError(f"잘못된 종목코드: {stock_code}")
+        position_type = str(position_type or "normal").strip().lower()
+        if position_type not in ("normal", "short"):
+            raise ValueError("position_type은 normal 또는 short여야 합니다.")
+        if position_type == "short" and not loan_date:
+            raise ValueError("대주 예약에는 대출일자가 필요합니다.")
+        if qty <= 0:
+            raise ValueError("예약 수량은 1주 이상이어야 합니다.")
+        if float(take_profit_price) <= 0 or float(stop_loss_price) < 0:
+            raise ValueError("익절가는 0보다 커야 하고 손절가는 0 이상이어야 합니다.")
+
+        if not create_tb_medo(verbose=verbose):
+            return None
+
+        sql = text("""
+            INSERT INTO tb_medo (
+                account_id,
+                stock_code,
+                stock_name,
+                position_type,
+                loan_date,
+                buy_datetime,
+                reserve_qty,
+                remaining_qty,
+                take_profit_price,
+                stop_loss_price,
+                strategy,
+                status
+            )
+            VALUES (
+                :account_id,
+                :stock_code,
+                :stock_name,
+                :position_type,
+                :loan_date,
+                :buy_datetime,
+                :reserve_qty,
+                :remaining_qty,
+                :take_profit_price,
+                :stop_loss_price,
+                :strategy,
+                'ACTIVE'
+            )
+            RETURNING id
+        """)
+
+        params = {
+            "account_id": str(account_id).strip(),
+            "stock_code": code,
+            "stock_name": str(stock_name).strip(),
+            "position_type": position_type,
+            "loan_date": str(loan_date).replace("-", "") if loan_date else None,
+            "buy_datetime": buy_datetime,
+            "reserve_qty": qty,
+            "remaining_qty": qty,
+            "take_profit_price": take_profit_price,
+            "stop_loss_price": stop_loss_price,
+            "strategy": str(strategy).strip() if strategy else None,
+        }
+
+        with engine.begin() as conn:
+            reserve_id = conn.execute(sql, params).scalar()
+
+        if verbose:
+            print(f"PostgreSQL: tb_medo 예약 등록 완료 (id={reserve_id})")
+        return reserve_id
+
+    except Exception as e:
+        print(f"PostgreSQL tb_medo 예약 등록 오류: {e}")
+        return None
+
+
+def select_tb_medo(
+    active_only: bool = False,
+    account_id=None,
+    stock_code=None,
+):
+    """예약 매도 목록을 조회합니다. active_only=True이면 미완료 예약만 반환합니다."""
+    where = []
+    params = {}
+
+    if active_only:
+        where.append(
+            "status IN ('ACTIVE', 'CANCEL_PENDING', 'STOP_CANCEL_PENDING', 'STOP_SELL_PENDING', 'ERROR')"
+        )
+
+    if account_id:
+        where.append("account_id = :account_id")
+        params["account_id"] = str(account_id)
+
+    if stock_code:
+        where.append("stock_code = :stock_code")
+        params["stock_code"] = str(stock_code).strip().zfill(6)
+
+    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+
+    sql = text(f"""
+        SELECT
+            id,
+            account_id,
+            stock_code,
+            stock_name,
+            position_type,
+            loan_date,
+            buy_datetime,
+            reserve_qty,
+            remaining_qty,
+            take_profit_price,
+            stop_loss_price,
+            sell_order_no,
+            sell_order_nos,
+            strategy,
+            status,
+            created_at,
+            completed_at,
+            completed_reason,
+            next_retry_at,
+            COALESCE((SELECT SUM(f.execution_quantity) FROM tb_medo_fill f WHERE f.reserve_id = tb_medo.id), 0)::INTEGER AS filled_qty,
+            COALESCE((SELECT SUM(f.execution_quantity * f.execution_price) / NULLIF(SUM(f.execution_quantity), 0) FROM tb_medo_fill f WHERE f.reserve_id = tb_medo.id), 0)::NUMERIC(14, 4) AS avg_sell_price,
+            COALESCE((SELECT SUM(f.execution_quantity * f.execution_price) FROM tb_medo_fill f WHERE f.reserve_id = tb_medo.id), 0)::NUMERIC(18, 2) AS sell_amount
+        FROM tb_medo
+        {where_sql}
+        ORDER BY created_at DESC, id DESC
+    """)
+
+    try:
+        if not create_tb_medo():
+            return []
+
+        with engine.connect() as conn:
+            rows = conn.execute(sql, params).mappings().all()
+        return [dict(row) for row in rows]
+
+    except Exception as e:
+        print(f"PostgreSQL tb_medo 조회 오류: {e}")
+        return []
+
+
+
+def insert_tb_medo_fill(
+    reserve_id, execution_key, order_no, execution_date, execution_time,
+    execution_quantity, execution_price, raw_data=None,
+) -> bool:
+    """예약에 연결된 체결 1건을 중복 없이 저장합니다."""
+    try:
+        if not create_tb_medo():
+            return False
+        qty = int(execution_quantity or 0)
+        price = float(execution_price or 0)
+        if qty <= 0 or price <= 0 or not str(order_no or '').strip():
+            return False
+        sql = text("""
+            INSERT INTO tb_medo_fill (
+                reserve_id, execution_key, order_no, execution_date, execution_time,
+                execution_quantity, execution_price, raw_data
+            ) VALUES (
+                :reserve_id, :execution_key, :order_no, :execution_date, :execution_time,
+                :execution_quantity, :execution_price, CAST(:raw_data AS JSONB)
+            ) ON CONFLICT (reserve_id, execution_key) DO NOTHING
+        """)
+        params = {
+            "reserve_id": int(reserve_id), "execution_key": str(execution_key),
+            "order_no": str(order_no).strip(),
+            "execution_date": str(execution_date or '').replace('-', '')[:8] or None,
+            "execution_time": str(execution_time or '') or None,
+            "execution_quantity": qty, "execution_price": price,
+            "raw_data": json.dumps(raw_data or {}, ensure_ascii=False, default=str),
+        }
+        with engine.begin() as conn:
+            result = conn.execute(sql, params)
+        return result.rowcount > 0
+    except Exception as e:
+        print(f"PostgreSQL tb_medo_fill 저장 오류: {e}")
+        return False
+
+
+def select_tb_medo_fill_summary(reserve_id):
+    """예약별 누적 체결수량·가중평균 매도가·매도금액을 반환합니다."""
+    try:
+        if not create_tb_medo():
+            return {"filled_qty": 0, "avg_sell_price": 0, "sell_amount": 0}
+        sql = text("""
+            SELECT COALESCE(SUM(execution_quantity), 0)::INTEGER AS filled_qty,
+                   COALESCE(SUM(execution_quantity * execution_price) / NULLIF(SUM(execution_quantity), 0), 0) AS avg_sell_price,
+                   COALESCE(SUM(execution_quantity * execution_price), 0) AS sell_amount
+            FROM tb_medo_fill WHERE reserve_id = :reserve_id
+        """)
+        with engine.connect() as conn:
+            row = conn.execute(sql, {"reserve_id": int(reserve_id)}).mappings().first()
+        return dict(row) if row else {"filled_qty": 0, "avg_sell_price": 0, "sell_amount": 0}
+    except Exception as e:
+        print(f"PostgreSQL tb_medo_fill 집계 오류: {e}")
+        return {"filled_qty": 0, "avg_sell_price": 0, "sell_amount": 0}
+
+
+def select_tb_medo_one(reserve_id):
+    """예약 ID로 예약 매도 한 건을 조회합니다."""
+    try:
+        if not create_tb_medo():
+            return None
+
+        sql = text("""
+            SELECT *
+            FROM tb_medo
+            WHERE id = :reserve_id
+        """)
+
+        with engine.connect() as conn:
+            row = conn.execute(
+                sql, {"reserve_id": int(reserve_id)}
+            ).mappings().first()
+
+        return dict(row) if row else None
+
+    except Exception as e:
+        print(f"PostgreSQL tb_medo 단건 조회 오류: {e}")
+        return None
+
+
+def update_tb_medo(reserve_id, **kwargs) -> bool:
+    """예약 매도 정보를 갱신합니다. 전달한 컬럼만 수정합니다."""
+    allowed_columns = {
+        "remaining_qty",
+        "buy_datetime",
+        "take_profit_price",
+        "stop_loss_price",
+        "sell_order_no",
+        "strategy",
+        "status",
+        "completed_at",
+        "completed_reason",
+        "next_retry_at",
+    }
+
+    updates = {
+        key: value
+        for key, value in kwargs.items()
+        if key in allowed_columns
+    }
+
+    if not updates:
+        return False
+
+    set_parts = [f"{column} = :{column}" for column in updates]
+    params = dict(updates)
+    if updates.get("sell_order_no"):
+        set_parts.append("sell_order_nos = CASE WHEN sell_order_nos @> jsonb_build_array(:history_order_no) THEN sell_order_nos ELSE sell_order_nos || jsonb_build_array(:history_order_no) END")
+        params["history_order_no"] = str(updates["sell_order_no"])
+    set_sql = ", ".join(set_parts)
+    params["reserve_id"] = int(reserve_id)
+
+    try:
+        if not create_tb_medo():
+            return False
+
+        sql = text(f"""
+            UPDATE tb_medo
+            SET {set_sql}
+            WHERE id = :reserve_id
+        """)
+
+        with engine.begin() as conn:
+            result = conn.execute(sql, params)
+
+        return result.rowcount > 0
+
+    except Exception as e:
+        print(f"PostgreSQL tb_medo 수정 오류: {e}")
+        return False
+
+# ============================================================
+# 자동매도 테이블 (tb_period_medo)
+# ============================================================
+
+def create_tb_period_medo(verbose: bool = False) -> bool:
+    """매수/대주매도 체결 건별 자동매도 예약 및 주문 상태를 저장합니다."""
+    sql = """
+        CREATE TABLE IF NOT EXISTS tb_period_medo (
+            id BIGSERIAL PRIMARY KEY,
+            account_id VARCHAR(50) NOT NULL,
+            stock_code VARCHAR(6) NOT NULL,
+            stock_name VARCHAR(100),
+            position_type VARCHAR(20) NOT NULL DEFAULT 'normal',
+            loan_date VARCHAR(8),
+            source_order_no VARCHAR(30),
+            execution_key VARCHAR(160) NOT NULL,
+            filled_at TIMESTAMPTZ NOT NULL,
+            hold_days INTEGER NOT NULL DEFAULT 0 CHECK (hold_days >= 0),
+            sell_date DATE NOT NULL,
+            sell_time TIME NOT NULL DEFAULT TIME '15:38:00',
+            filled_qty INTEGER NOT NULL CHECK (filled_qty > 0),
+            remaining_qty INTEGER NOT NULL CHECK (remaining_qty >= 0),
+            sell_order_nos JSONB NOT NULL DEFAULT '[]'::jsonb,
+            status VARCHAR(20) NOT NULL DEFAULT 'WAITING',
+            last_order_check_at TIMESTAMPTZ,
+            last_error TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            completed_at TIMESTAMPTZ,
+            UNIQUE (account_id, execution_key)
+        )
+    """
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text("ALTER TABLE tb_period_medo ADD COLUMN IF NOT EXISTS loan_date VARCHAR(8)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_period_medo_due ON tb_period_medo (status, sell_date, sell_time)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_period_medo_account_stock ON tb_period_medo (account_id, stock_code, status)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_period_medo_source_order ON tb_period_medo (account_id, source_order_no)"))
+        if verbose:
+            print("PostgreSQL: tb_period_medo 테이블 준비 완료")
+        return True
+    except Exception as e:
+        print(f"PostgreSQL tb_period_medo 생성 오류: {e}")
+        return False
+
+
+def insert_tb_period_medo(account_id, stock_code, execution_key, filled_at, hold_days, sell_date,
+                        filled_qty, stock_name=None, position_type="normal", source_order_no=None,
+                        sell_time="15:38:00", loan_date=None, verbose: bool = False):
+    """체결 건 하나를 자동매도 대상으로 등록합니다. 중복 체결은 등록하지 않습니다."""
+    try:
+        qty, days = int(filled_qty), int(hold_days)
+        if qty <= 0 or days < 0:
+            raise ValueError("체결수량은 1 이상, 보유일수는 0 이상이어야 합니다.")
+        if position_type not in ("normal", "loan"):
+            raise ValueError("position_type은 'normal' 또는 'loan'이어야 합니다.")
+        if not create_tb_period_medo(verbose=verbose):
+            return None
+        sql = text("""
+            INSERT INTO tb_period_medo (
+                account_id, stock_code, stock_name, position_type, loan_date, source_order_no,
+                execution_key, filled_at, hold_days, sell_date, sell_time, filled_qty, remaining_qty
+            ) VALUES (
+                :account_id, :stock_code, :stock_name, :position_type, :loan_date, :source_order_no,
+                :execution_key, :filled_at, :hold_days, :sell_date, :sell_time, :filled_qty, :remaining_qty
+            )
+            ON CONFLICT (account_id, execution_key) DO NOTHING
+            RETURNING id
+        """)
+        params = {
+            "account_id": str(account_id), "stock_code": str(stock_code).zfill(6),
+            "stock_name": stock_name, "position_type": position_type,
+            "loan_date": str(loan_date).replace("-", "") if loan_date else None,
+            "source_order_no": str(source_order_no) if source_order_no else None,
+            "execution_key": str(execution_key), "filled_at": filled_at,
+            "hold_days": days, "sell_date": sell_date, "sell_time": sell_time,
+            "filled_qty": qty, "remaining_qty": qty,
+        }
+        with engine.begin() as conn:
+            return conn.execute(sql, params).scalar()
+    except Exception as e:
+        print(f"PostgreSQL tb_period_medo 등록 오류: {e}")
+        return None
+
+
+def select_tb_period_medo(status=None, account_id=None, due_only=False):
+    """자동매도 예약을 조회합니다. due_only=True면 매도 예정 시각이 지난 건만 조회합니다."""
+    params, where = {}, []
+    if status:
+        params["status"] = status
+        where.append("status = :status")
+    if account_id:
+        params["account_id"] = str(account_id)
+        where.append("account_id = :account_id")
+    if due_only:
+        where.append("(sell_date + sell_time) <= CURRENT_TIMESTAMP")
+    where_sql = "WHERE " + " AND ".join(where) if where else ""
+    sql = text(f"SELECT * FROM tb_period_medo {where_sql} ORDER BY sell_date, sell_time, id")
+    try:
+        if not create_tb_period_medo():
+            return []
+        with engine.connect() as conn:
+            rows = conn.execute(sql, params).mappings().all()
+        return [dict(row) for row in rows]
+    except Exception as e:
+        print(f"PostgreSQL tb_period_medo 조회 오류: {e}")
+        return []
+
+
+def update_tb_period_medo(period_medo_id, **kwargs) -> bool:
+    """자동매도 수량·주문번호·상태 등을 갱신합니다."""
+    allowed = {"remaining_qty", "sell_order_nos", "status", "last_order_check_at",
+               "last_error", "completed_at", "sell_date", "sell_time"}
+    updates = {k: v for k, v in kwargs.items() if k in allowed}
+    if not updates:
+        return False
+    params, parts = {"period_medo_id": int(period_medo_id)}, []
+    for key, value in updates.items():
+        if key == "sell_order_nos" and not isinstance(value, str):
+            value = json.dumps(value or [], ensure_ascii=False)
+            parts.append(f"{key} = CAST(:{key} AS JSONB)")
+        else:
+            parts.append(f"{key} = :{key}")
+        params[key] = value
+    parts.append("updated_at = CURRENT_TIMESTAMP")
+    try:
+        if not create_tb_period_medo():
+            return False
+        with engine.begin() as conn:
+            result = conn.execute(text(f"UPDATE tb_period_medo SET {', '.join(parts)} WHERE id = :period_medo_id"), params)
+        return result.rowcount > 0
+    except Exception as e:
+        print(f"PostgreSQL tb_period_medo 수정 오류: {e}")
+        return False
+
+
+
+# 기간 만료 매도: 체결 전 주문 및 후속 부분체결 추적
+def create_tb_period_medo_source(verbose: bool = False) -> bool:
+    sql = """CREATE TABLE IF NOT EXISTS tb_period_medo_source (
+        id BIGSERIAL PRIMARY KEY, account_id VARCHAR(50) NOT NULL,
+        source_order_no VARCHAR(30) NOT NULL, stock_code VARCHAR(6) NOT NULL,
+        stock_name VARCHAR(100), position_type VARCHAR(20) NOT NULL,
+        loan_date VARCHAR(8), hold_days INTEGER NOT NULL CHECK (hold_days >= 0),
+        status VARCHAR(20) NOT NULL DEFAULT 'TRACKING',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(account_id, source_order_no))"""
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(sql))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_period_medo_source_status ON tb_period_medo_source(status, account_id)"))
+        return True
+    except Exception as e:
+        print(f"기간 만료 주문 추적 테이블 오류: {e}")
+        return False
+
+def insert_tb_period_medo_source(account_id, source_order_no, stock_code, stock_name, position_type, hold_days, loan_date=None, verbose=False) -> bool:
+    try:
+        if int(hold_days) < 0 or position_type not in ("normal", "loan"):
+            raise ValueError("기간 또는 포지션 유형이 올바르지 않습니다.")
+        if not create_tb_period_medo_source(verbose): return False
+        with engine.begin() as conn:
+            conn.execute(text("""INSERT INTO tb_period_medo_source(account_id,source_order_no,stock_code,stock_name,position_type,loan_date,hold_days)
+                VALUES(:account_id,:source_order_no,:stock_code,:stock_name,:position_type,:loan_date,:hold_days)
+                ON CONFLICT(account_id,source_order_no) DO NOTHING"""), {
+                "account_id":str(account_id), "source_order_no":str(source_order_no), "stock_code":str(stock_code).zfill(6),
+                "stock_name":stock_name, "position_type":position_type, "loan_date":str(loan_date).replace("-","") if loan_date else None, "hold_days":int(hold_days)})
+        return True
+    except Exception as e:
+        print(f"기간 만료 주문 추적 등록 오류: {e}")
+        return False
+
+def select_tb_period_medo_source(status="TRACKING"):
+    try:
+        if not create_tb_period_medo_source(): return []
+        with engine.connect() as conn:
+            return [dict(x) for x in conn.execute(text("SELECT * FROM tb_period_medo_source WHERE status=:status ORDER BY id"), {"status":status}).mappings().all()]
+    except Exception as e:
+        print(f"기간 만료 주문 추적 조회 오류: {e}")
+        return []
+
+def update_tb_period_medo_source(account_id, source_order_no, status):
+    try:
+        if not create_tb_period_medo_source(): return False
+        with engine.begin() as conn:
+            r=conn.execute(text("UPDATE tb_period_medo_source SET status=:status,updated_at=CURRENT_TIMESTAMP WHERE account_id=:account_id AND source_order_no=:order_no"), {"status":status,"account_id":str(account_id),"order_no":str(source_order_no)})
+        return r.rowcount > 0
+    except Exception as e:
+        print(f"기간 만료 주문 추적 상태 변경 오류: {e}")
+        return False

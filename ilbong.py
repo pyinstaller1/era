@@ -41,6 +41,9 @@ TR_SHORT = "FHPST04830000"
 API_INDEX_DAILY = "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice"
 TR_INDEX_DAILY = "FHKUP03500100"
 
+API_MARKET_INVESTOR = "/uapi/domestic-stock/v1/quotations/inquire-investor-daily-by-market"
+TR_MARKET_INVESTOR = "FHPTJ04040000"
+
 TB_ILBONG_COLS = [
     "code", "date",
     "open", "high", "low", "close", "volume",
@@ -59,6 +62,7 @@ JISU_COLS = [
     "rsi14", "macd", "macd9",
     "bol_u", "bol_l", "bol_size", "bol_dolpa",
     "ilmok_a", "ilmok_b", "ilmok_dolpa", "ilmok_yang",
+    "개인", "외국인", "기관", "연기금", "사모펀드", "프로그램",
 ]
 
 # ============================================================
@@ -844,6 +848,101 @@ def get_ilbong_rsi(ilbong, tail_n=None):
     return target_ilbong
 
 # ============================================================
+# 시장별 투자자 수급 (코스피)
+# ============================================================
+
+def get_market_investor(days=None, date=None, code="코스피"):
+    """
+    국내 지수별 시장 투자자 수급을 조회합니다.
+    API 1회 최대 300건 제한을 고려해 과거 기준일을 이동하며 반복 조회합니다.
+    """
+    max_rows = resolve_fetch_rows(days)
+    target_date = str(date or datetime.now().strftime("%Y%m%d")).replace("-", "")[:8]
+
+    market_map = {
+        "코스피": ("KSP", "0001", "0001"),
+        "코스닥": ("KSQ", "1001", "1001"),
+        "한국반도체": ("KSP", "0001", "0027"),
+        "한국바이오": ("KSP", "0001", "0026"),
+        "한국에너지": ("KSP", "0001", "0021"),
+    }
+
+    target = market_map.get(str(code).strip())
+    empty_cols = ["date", "개인", "외국인", "기관", "연기금", "사모펀드"]
+    if target is None:
+        return pd.DataFrame(columns=empty_cols)
+
+    market_code, input_code, sub_code = target
+    collected = []
+    seen_dates = set()
+    cursor_date = target_date
+
+    while len(seen_dates) < max_rows:
+        params = {
+            "FID_COND_MRKT_DIV_CODE": "U",
+            "FID_INPUT_ISCD": input_code,
+            "FID_INPUT_DATE_1": cursor_date,
+            "FID_INPUT_ISCD_1": market_code,
+            "FID_INPUT_DATE_2": cursor_date,
+            "FID_INPUT_ISCD_2": sub_code,
+        }
+
+        data, _ = request_with_retry(
+            API_MARKET_INVESTOR,
+            TR_MARKET_INVESTOR,
+            params,
+        )
+
+        page_rows = data.get("output") or []
+        if not page_rows:
+            break
+
+        page_dates = []
+        for item in page_rows:
+            raw_date = str(item.get("stck_bsop_date") or "").replace("-", "")[:8]
+            if len(raw_date) != 8 or not raw_date.isdigit():
+                continue
+            page_dates.append(raw_date)
+            if raw_date in seen_dates:
+                continue
+
+            collected.append({
+                "date": fmt_date(raw_date),
+                "개인": pd.to_numeric(item.get("prsn_ntby_qty"), errors="coerce"),
+                "외국인": pd.to_numeric(item.get("frgn_ntby_qty"), errors="coerce"),
+                "기관": pd.to_numeric(item.get("orgn_ntby_qty"), errors="coerce"),
+                "연기금": pd.to_numeric(item.get("fund_ntby_qty"), errors="coerce"),
+                "사모펀드": pd.to_numeric(item.get("pe_fund_ntby_vol"), errors="coerce"),
+            })
+            seen_dates.add(raw_date)
+
+        if not page_dates or len(seen_dates) >= max_rows:
+            break
+
+        oldest = min(page_dates)
+        next_date = (
+            datetime.strptime(oldest, "%Y%m%d") - timedelta(days=1)
+        ).strftime("%Y%m%d")
+
+        if next_date >= cursor_date:
+            break
+
+        cursor_date = next_date
+        time.sleep(0.1)
+
+    if not collected:
+        return pd.DataFrame(columns=empty_cols)
+
+    return (
+        pd.DataFrame(collected)
+        .drop_duplicates(subset=["date"], keep="last")
+        .sort_values("date", ascending=False)
+        .head(max_rows)
+        .reset_index(drop=True)
+    )
+
+
+# ============================================================
 # 지수 설정
 # ============================================================
 
@@ -974,7 +1073,9 @@ def get_jisu(code="all", days=None, market_div="U", save_db=False):
 
         get_token()
 
+        print(f"[지수 일봉] {save_code}: {req_days}일(+지표 계산 여유분) API 조회 시작", flush=True)
         raw_df = fetch_jisu_api(code=api_code, days=req_days, market_div=market_div)
+        print(f"[지수 일봉] {save_code}: API 조회 완료 {len(raw_df)}건", flush=True)
 
         if raw_df.empty:
             return pd.DataFrame(columns=JISU_COLS)
@@ -1036,6 +1137,32 @@ def get_jisu(code="all", days=None, market_div="U", save_db=False):
             ),
         }).sort_values("date").reset_index(drop=True)
 
+        # 국내 5개 지수/업종에 시장별 투자자 수급을 날짜 기준으로 병합합니다.
+        # HTML에서 전달된 req_days를 그대로 사용해 가격과 수급의 조회 일수를 맞춥니다.
+        # API에서 제공하지 않는 날짜는 NULL로 유지합니다.
+        if save_code in {"코스피", "코스닥", "한국반도체", "한국바이오", "한국에너지"}:
+            print(f"[지수 수급] {save_code}: 투자자 수급 조회 시작 ({req_days}일)", flush=True)
+            investor_df = get_market_investor(
+                days=req_days,
+                date=base["stck_bsop_date"].max(),
+                code=save_code,
+            )
+            print(f"[지수 수급] {save_code}: 투자자 수급 조회 완료 {len(investor_df)}건", flush=True)
+            if not investor_df.empty:
+                df = df.merge(investor_df, on="date", how="left")
+
+        # 프로그램매매는 수집하지 않습니다.
+
+    investor_cols = ["개인", "외국인", "기관", "연기금", "사모펀드"]
+    for col in investor_cols + ["프로그램"]:
+        if col not in df.columns:
+            df[col] = None
+
+    print(
+        f"[지수 수급] {save_code}: "
+        f"외국인 등 {int(df['외국인'].notna().sum())}/{len(df)}건"
+    )
+
     calc_rows = get_ilbong_rsi(
         df.to_dict("records"),
         tail_n=req_days,
@@ -1049,22 +1176,17 @@ def get_jisu(code="all", days=None, market_div="U", save_db=False):
 
     out = out[JISU_COLS].reset_index(drop=True)
 
-    if save_db:
+    create_jisu_fn = getattr(db_mod, "create_tb_jisu", None)
+    insert_jisu_fn = getattr(db_mod, "insert_tb_jisu", None)
 
-        create_jisu_fn = getattr(db_mod, "create_tb_jisu", None)
-
-        insert_jisu_fn = getattr(db_mod, "insert_tb_jisu", None)
-
+    # 1단계: 지수 일봉과 투자자 수급을 먼저 DB에 저장합니다.
+    # 프로그램매매 API가 지연되거나 실패해도 핵심 지수 데이터는 보존됩니다.
+    if save_db and callable(insert_jisu_fn):
         if callable(create_jisu_fn):
             create_jisu_fn(verbose=False)
+        ok = insert_jisu_fn(out, verbose=False)
+        print(f"[DB] {save_code} 일봉/수급 선저장: {ok} ({len(out)}행)")
 
-        if callable(insert_jisu_fn):
-
-            ok = insert_jisu_fn(out, verbose=False)
-
-            print(
-                f"[DB] {save_code}: {ok} ({len(out)}행)"
-            )
 
     return out
 
