@@ -153,6 +153,10 @@
     <div class="west-side">
         {% include "strategy/st_top.html" %}
 
+        <div id="hoga-init-notice" style="display:none; width:fit-content; max-width:calc(100% - 24px); box-sizing:border-box; margin:10px 12px; padding:10px 14px; border-radius:8px; background:#fff7ed; border:1px solid #fdba74; color:#9a3412; font-size:17px; font-weight:700; line-height:1.6;">
+            호가틱 작업 초기화 중입니다. (약 1분 소요)<br>
+            485 종목의 호가틱을 수집합니다.
+        </div>
         <div class="west-scroll-body" id="west-scroll-container">
             <div class="st-grid" id="st-grid">
                 <div class="loading-text">데이터를 불러오는 중입니다... 🔄</div>
@@ -257,6 +261,24 @@
         grid.insertAdjacentHTML('beforeend', htmlBuffer.join(''));
     }
 
+    function formatUpdatedAt(value) {
+        if (!value) return '--';
+
+        // DB에서 전달된 YYYY-MM-DD HH:mm:ss.ffffff 형식을 로컬 시간 기준으로 표시
+        const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+        if (!match) return String(value);
+
+        const year = Number(match[1]);
+        const month = Number(match[2]);
+        const day = Number(match[3]);
+        const hour = match[4];
+        const minute = match[5];
+        const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+        const weekday = weekdays[new Date(year, month - 1, day).getDay()];
+
+        return `${match[2]}-${match[3]}(${weekday}) ${hour}:${minute}`;
+    }
+
     function renderSt(item, globalCount) {
         const maxRem = Number(item.max_rem) || 1;
         const safeCode = String(item.code || '');
@@ -268,8 +290,11 @@
                 <div style="display:flex; align-items:center; gap:5px; font-weight:700;">
                     <input type="checkbox" class="stock-item-checkbox" data-code="${safeCode}" onclick="event.stopPropagation();">
                     <span style="font-size:15px; font-weight:700;">${globalCount}.</span>
-                    <span>${item.name || safeCode}</span>
+                    <span style="font-size:13px;">${item.name || safeCode}</span>
                 </div>
+                <span style="font-size:11px; font-weight:400; color:#64748b; white-space:nowrap;">
+                    ${formatUpdatedAt(item.updated_at)}
+                </span>
             </div>
         `;
 
@@ -316,7 +341,9 @@
     function startHogaWindow(url) {
         const newWin = window.open("", "_blank", "width=600,height=600");
         if (!newWin) return;
-        newWin.document.write(`<html><body style="background:#1e1e1e; color:#e0e0e0; padding:15px;"><div style="display:flex; justify-content:space-between;"><h3 style="color:#fff; margin:0;">📊 수집 로그</h3><button id="stopBtn" style="background:#ef4444; color:white; border:none; padding:5px 10px; cursor:pointer;">🛑 중지</button></div><ul id="log-list" style="list-style:none; padding:0; margin-top:15px;"></ul></body></html>`);
+        newWin.document.write(`<html><body style="background:#1e1e1e; color:#e0e0e0; padding:15px;"><div style="display:flex; justify-content:space-between;"><h3 style="color:#fff; margin:0;">📊 수집 로그</h3><button id="stopBtn" style="background:#ef4444; color:white; border:none; padding:5px 10px; cursor:pointer;">🛑 중지</button></div><ul id="log-list" style="list-style:none; padding:0; margin-top:15px;"></ul><script>
+<\/script>
+</body></html>`);
         newWin.document.getElementById('stopBtn').onclick = () => { stopHoga(); };
         fetch(url).then(response => {
             const reader = response.body.getReader();
@@ -347,6 +374,90 @@
     function stopHoga() {
         fetch("/hoga/stop", { method: 'POST' }).catch(() => {});
     }
+</script>
+
+<script>
+// 호가 페이지 진입 시 세션을 시작하고, 페이지가 열려 있는 동안 접속 상태를 유지한다.
+(function () {
+    const clientId = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : 'hoga-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    let heartbeatTimer = null;
+    let stopped = false;
+
+    async function postSession(path, keepalive = false) {
+        try {
+            const response = await fetch(path, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ client_id: clientId }),
+                keepalive
+            });
+            return response.ok;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function startSession() {
+        let startResult = null;
+        try {
+            const response = await fetch('/api/hoga/session/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ client_id: clientId })
+            });
+            if (response.ok) startResult = await response.json();
+        } catch (_) {}
+
+        if (startResult && startResult.success && !stopped) {
+            heartbeatTimer = setInterval(() => {
+                postSession('/api/hoga/session/heartbeat');
+            }, 5000);
+
+            if (startResult.new_session) {
+                const notice = document.getElementById('hoga-init-notice');
+                if (notice) notice.style.display = 'block';
+                const pollTimer = setInterval(async () => {
+                    try {
+                        const response = await fetch('/api/hoga/session/status', { cache: 'no-store' });
+                        if (!response.ok) return;
+                        const status = await response.json();
+                        if (status.first_db_saved || status.initial_complete) {
+                            clearInterval(pollTimer);
+                            if (notice) notice.style.display = 'none';
+                            return;
+                        }
+                        // 최초 DB 저장 전까지만 10초마다 화면 데이터를 다시 조회한다.
+                        loadData(currentMode);
+                    } catch (_) {}
+                }, 10000);
+            }
+        }
+    }
+
+    function stopSession() {
+        if (stopped) return;
+        stopped = true;
+        if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
+        const payload = new Blob(
+            [JSON.stringify({ client_id: clientId })],
+            { type: 'application/json' }
+        );
+        if (navigator.sendBeacon) {
+            navigator.sendBeacon('/api/hoga/session/stop', payload);
+        } else {
+            postSession('/api/hoga/session/stop', true);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startSession, { once: true });
+    } else {
+        startSession();
+    }
+    window.addEventListener('pagehide', stopSession);
+})();
 </script>
 </body>
 </html>

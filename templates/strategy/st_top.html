@@ -1,4 +1,4 @@
-﻿<style>
+<style>
 .top-control-bar {
     height: 70px;
     background-color: #ffffff;
@@ -45,11 +45,27 @@
     filter: brightness(1.15);
     transform: translateY(-1px);
 }
+
+/* 손절·익절률 입력은 소수점 입력을 위해 숫자 스피너 화살표를 숨깁니다. */
+#mesu-stop-loss-pct::-webkit-outer-spin-button,
+#mesu-stop-loss-pct::-webkit-inner-spin-button,
+#mesu-take-profit-pct::-webkit-outer-spin-button,
+#mesu-take-profit-pct::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+#mesu-stop-loss-pct,
+#mesu-take-profit-pct {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
 </style>
 
 <div class="top-control-bar">
     <div class="title-area">
-        <h1>{{ strategy_title or "전략" }}</h1>
+        <div class="title-heading-row">
+            <h1>{{ strategy_title or "전략" }}</h1>
+        </div>
         <span id="stock-count">종목 수: 계산 중...</span>
     </div>
 
@@ -71,7 +87,61 @@
             전체 선택
         </label>
 
-        <button type="button" class="btn" onclick="openGroupModal()" style="background-color:#2563eb; padding:8px 7px;">🌟 관심종목 추가</button>
+        <select id="mesu-account-select" aria-label="매수 계좌 선택"
+            style="height:34px;min-width:112px;max-width:145px;padding:0 7px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#1e293b;font-size:13px;font-weight:600;">
+            <option value="">계좌 불러오는 중...</option>
+        </select>
+
+        <div style="display:flex;align-items:center;gap:6px;margin-left:8px;padding:5px 9px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font-size:13px;font-weight:600;white-space:nowrap;">
+            <input type="checkbox" id="period-medo-enabled"
+                onchange="const days=document.getElementById('period-medo-days');days.disabled=!this.checked;if(!this.checked){days.value='';}"
+                style="width:16px;height:16px;cursor:pointer;">
+            <input type="number" id="period-medo-days" min="0" step="1" inputmode="numeric" disabled
+                aria-label="기간 만료 매도 거래일수"
+                style="width:42px;height:30px;box-sizing:border-box;padding:0 2px;border:1px solid #cbd5e1;border-radius:5px;font-size:13px;text-align:center;">
+            <label for="period-medo-enabled" style="cursor:pointer;user-select:none;margin-left:-5px;">일 후 15:18 매도</label>
+        </div>
+
+        <div style="display:flex;flex-direction:column;justify-content:center;gap:1px;margin-left:5px;padding:2px 7px;height:38px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:7px;background:#fff;font-size:11px;font-weight:600;white-space:nowrap;">
+            <div style="display:flex;align-items:center;gap:3px;height:15px;line-height:15px;">
+                <label for="mesu-take-profit-pct" style="color:#dc2626;">익절가</label>
+                <input type="number" id="mesu-take-profit-pct" min="0.01" max="100" step="0.01" inputmode="decimal" aria-label="익절률 퍼센트"
+                    style="width:48px;height:15px;box-sizing:border-box;padding:0 3px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;text-align:center;">
+                <span style="margin-left:-2px;">%</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:3px;height:15px;line-height:15px;">
+                <label for="mesu-stop-loss-pct" style="color:#2563eb;">손절가</label>
+                <input type="number" id="mesu-stop-loss-pct" min="0.01" max="100" step="0.01" inputmode="decimal" aria-label="손절률 퍼센트"
+                    style="width:48px;height:15px;box-sizing:border-box;padding:0 3px;border:1px solid #cbd5e1;border-radius:4px;font-size:11px;text-align:center;">
+                <span style="margin-left:-2px;">%</span>
+            </div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:4px;margin-left:6px;margin-right:1px;font-size:13px;font-weight:600;white-space:nowrap;">
+            <input type="number" id="mesu-quantity" min="1" step="1" inputmode="numeric" aria-label="주문 수량"
+                style="width:44px;height:34px;box-sizing:border-box;padding:0 3px;border:1px solid #cbd5e1;border-radius:5px;font-size:13px;text-align:center;">
+            <span>주</span>
+        </div>
+
+        <button
+            type="button"
+            id="mesu-buy-button"
+            onclick="executeSelectedOrder('buy')"
+            onmouseover="this.style.background='#f0f7ff'"
+            onmouseout="this.style.background='#ffffff'"
+            style="width:80px;height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:14px;font-weight:550;white-space:nowrap;">
+            🛒 매수
+        </button>
+        <button
+            type="button"
+            id="mesu-loan-sell-button"
+            onclick="executeSelectedOrder('loan_sell')"
+            onmouseover="this.style.background='#f0f7ff'"
+            onmouseout="this.style.background='#ffffff'"
+            style="width:81px;height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 4px;cursor:pointer;border-radius:5px;font-size:13px;font-weight:550;white-space:nowrap;">
+            🛒 대주매도
+        </button>
+
 
         {% if strategy_button_html %}
             {{ strategy_button_html | safe }}
@@ -81,28 +151,37 @@
 
         <button
             type="button"
-            onclick="goGoldenFromModal()"
+            id="strategy-auto-trade-button"
+            onclick="handleStrategyButton()"
             onmouseover="this.style.background='#f0f7ff'"
             onmouseout="this.style.background='#ffffff'"
-            style="width:110px; height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:14px;font-weight:550;">
-            🟡 Golden
+            style="width:110px; height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:15px;font-weight:550;">
+            🚀 자동매매
         </button>
 
-        <a href="/strategy" style="text-decoration:none;height:100%;">
-            <button
-                type="button"
-                onmouseover="this.style.background='#f0f7ff'"
-                onmouseout="this.style.background='#ffffff'"
-                style="width:110px; height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 7px;cursor:pointer;border-radius:5px;font-size:15px;font-weight:550;">
-                🚀 매매전략
-            </button>
-        </a>
-
-        <button type="button" class="btn" onclick="location.href='/?code='+(selectedCode||'005930')+'&name='+encodeURIComponent(selectedName||'삼성전자')">➔ 메인으로</button>
     </div>
 </div>
 
-<div id="groupModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:2000;justify-content:center;align-items:center;">
+
+<div id="autoTradeOverlay" style="display:none;position:fixed;inset:0;z-index:5000;background:transparent;align-items:center;justify-content:center;padding:20px;">
+  <div style="width:min(680px,94vw);max-height:85vh;overflow:auto;background:#fff;border-radius:18px;padding:28px 30px;box-shadow:0 24px 70px rgba(0,0,0,.35);">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;min-width:0;">
+        <h2 id="autoTradeTitle" style="margin:0;font-size:27px;color:#0f172a;">자동매매 진행 중</h2>
+        <span id="autoTradeExitSummary" style="font-size:13px;font-weight:500;color:#64748b;">(익절 5%, 손절 3% · 10일 지나면 손절)</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-shrink:0;">
+        <span id="autoTradeCount" style="font-size:15px;font-weight:700;color:#475569;">준비 중</span>
+        <button type="button" id="autoTradeCloseButton" onclick="closeAutoTradeOverlay()" disabled style="padding:7px 13px;border:1px solid #cbd5e1;border-radius:7px;background:#e2e8f0;color:#64748b;font-size:13px;font-weight:700;cursor:not-allowed;">닫기</button>
+      </div>
+    </div>
+    <div id="autoTradeRows" style="margin-top:20px;display:flex;flex-direction:column;gap:10px;"></div>
+    <div style="height:9px;background:#e2e8f0;border-radius:10px;overflow:hidden;margin-top:22px;"><div id="autoTradeProgress" style="height:100%;width:0;background:#16a34a;transition:width .25s;"></div></div>
+    <p id="autoTradeNote" style="margin:14px 0 0;color:#64748b;font-size:14px;">주문 결과를 기다리는 중입니다.</p>
+  </div>
+</div>
+
+<div id="groupModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:4000;justify-content:center;align-items:center;">
     <div style="background:#fff;padding:20px;border-radius:8px;width:320px;box-shadow:0 4px 6px rgba(0,0,0,0.1);">
         <h3 style="margin-top:0;">관심그룹 선택</h3>
         <select id="groupSelect" style="width:100%;padding:8px;box-sizing:border-box;margin-bottom:12px;font-size:14px;">
@@ -123,6 +202,14 @@
             </h3>
 
             <div style="display:flex;align-items:center;gap:8px;">
+                <button
+                    type="button"
+                    onclick="openGroupModal()"
+                    onmouseover="this.style.background='#f0f7ff'"
+                    onmouseout="this.style.background='#ffffff'"
+                    style="height:34px;background:#ffffff;border:1px solid #555;color:#111;padding:0 10px;cursor:pointer;border-radius:5px;font-size:14px;font-weight:550;white-space:nowrap;">
+                    🌟 관심종목 추가
+                </button>
                 <button
                     type="button"
                     onclick="goGoldenFromModal()"
@@ -150,6 +237,264 @@
 const ST_KEY_NAME = "{{ st_id or 'st_macd' }}";
 let CURRENT_SQL = (typeof SQL_MAP !== "undefined" && SQL_MAP[ST_KEY_NAME]) ? SQL_MAP[ST_KEY_NAME] : "";
 let CURRENT_KEY = ST_KEY_NAME;
+
+async function loadMesuAccounts() {
+    const selectEl = document.getElementById('mesu-account-select');
+    if (!selectEl) return;
+
+    try {
+        const res = await fetch('/api/account/list');
+        if (!res.ok) throw new Error('계좌 목록 조회 실패');
+        const data = await res.json();
+        const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+
+        if (!accounts.length) {
+            selectEl.innerHTML = '<option value="">등록된 계좌 없음</option>';
+            return;
+        }
+
+        selectEl.innerHTML = accounts.map(account => {
+            const id = String(account.account_id || '');
+            const name = String(account.account_name || id);
+            return `<option value="${id.replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;')}">${name.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</option>`;
+        }).join('');
+    } catch (err) {
+        selectEl.innerHTML = '<option value="">계좌 조회 실패</option>';
+        console.error('매수 계좌 조회 실패:', err);
+    }
+}
+
+function getCheckedBuyStocks() {
+    return Array.from(document.querySelectorAll('.stock-item-checkbox:checked')).map(cb => {
+        const card = cb.closest('.st-card');
+        const nameEl = card?.querySelector('.card-head span:nth-of-type(2)');
+        return {
+            code: String(cb.dataset.code || '').trim(),
+            name: String(cb.dataset.name || nameEl?.textContent || cb.dataset.code || '').trim()
+        };
+    }).filter(stock => stock.code);
+}
+
+async function executeSelectedOrder(orderMode) {
+    const accountSelect = document.getElementById('mesu-account-select');
+    const button = document.getElementById(orderMode === 'loan_sell' ? 'mesu-loan-sell-button' : 'mesu-buy-button');
+    const accountId = accountSelect?.value || '';
+    const stocks = getCheckedBuyStocks();
+    const isLoanSell = orderMode === 'loan_sell';
+    const orderLabel = isLoanSell ? '대주 신규 매도' : '일반 매수';
+    const endpoint = isLoanSell ? '/api/mesu/loan-sell' : '/api/mesu/order';
+
+    if (!accountId) {
+        alert('주문 계좌를 선택해 주세요.');
+        return;
+    }
+    if (!stocks.length) {
+        alert('주문할 종목을 체크해 주세요.');
+        return;
+    }
+    const quantityEl = document.getElementById('mesu-quantity');
+    const quantityText = String(quantityEl?.value ?? '').trim();
+    const quantity = quantityText === '' ? 1 : Number(quantityText);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+        alert('주문 수량은 1 이상의 정수로 입력해 주세요.');
+        quantityEl?.focus();
+        return;
+    }
+
+    const stopLossEl = document.getElementById('mesu-stop-loss-pct');
+    const takeProfitEl = document.getElementById('mesu-take-profit-pct');
+    const stopLossText = String(stopLossEl?.value ?? '').trim();
+    const takeProfitText = String(takeProfitEl?.value ?? '').trim();
+    const stopLossPct = stopLossText === '' ? null : Number(stopLossText);
+    const takeProfitPct = takeProfitText === '' ? null : Number(takeProfitText);
+    const validPct = value => value === null || (Number.isFinite(value) && value > 0 && value <= 100 && Math.round(value * 100) === value * 100);
+    if (!validPct(stopLossPct) || !validPct(takeProfitPct)) {
+        alert('손절가와 익절가는 0 초과 100 이하, 소수점 둘째 자리까지 입력해 주세요.');
+        (!validPct(stopLossPct) ? stopLossEl : takeProfitEl)?.focus();
+        return;
+    }
+    if (stopLossPct !== null && takeProfitPct === null) {
+        alert('손절가를 입력하려면 익절가도 입력하세요.');
+        takeProfitEl?.focus();
+        return;
+    }
+
+    const periodEnabledEl = document.getElementById('period-medo-enabled');
+    const periodDaysEl = document.getElementById('period-medo-days');
+    const periodDaysText = String(periodDaysEl?.value ?? '').trim();
+    const periodEnabled = periodEnabledEl?.checked === true && periodDaysText !== '';
+    const periodDays = periodEnabled ? Number(periodDaysText) : null;
+
+    if (periodEnabled && (!Number.isInteger(periodDays) || periodDays < 0)) {
+        alert('기간 만료 매도 기준은 0 이상의 정수로 입력해 주세요.');
+        periodDaysEl?.focus();
+        return;
+    }
+
+    const periodMessage = periodEnabled ? `\n기간 만료 매도: 체결일 기준 ${periodDays}거래일 후 15:18` : '';
+    const exitMessage = takeProfitPct !== null
+        ? `\n익절 ${takeProfitPct}%${stopLossPct !== null ? ` / 손절 ${stopLossPct}%` : ' (익절 주문 1회)'} `
+        : '';
+    const confirmMessage = isLoanSell
+        ? `[대주매도] 선택하신 ${stocks.length}종목을 종목당 ${quantity}주씩 대주매도 합니다.${exitMessage}${periodMessage}`
+        : `[매수] 선택하신 ${stocks.length}종목을 종목당 ${quantity}주씩 매수합니다.${exitMessage}${periodMessage}`;
+    if (!confirm(confirmMessage)) return;
+
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = '주문 실행 중...';
+
+    try {
+        const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                account_id: accountId,
+                stocks: stocks,
+                quantity: quantity,
+                take_profit_pct: takeProfitPct,
+                stop_loss_pct: stopLossPct,
+                price_type: 'market',
+                order_type: isLoanSell ? 'loan' : 'normal',
+                strategy: document.querySelector('.title-area h1')?.textContent?.trim() || '',
+                period_medo_enabled: periodEnabled,
+                period_medo_days: periodDays
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || data.message || `${orderLabel} 주문 요청 실패`);
+
+        const results = Array.isArray(data.results) ? data.results : [];
+        const lines = results.map(item => {
+            const name = item.stock_name || item.stock_code || '종목';
+            const ok = item.success === true;
+            const detail = item.message || item.msg1 || (ok ? '주문 접수' : '주문 실패');
+            return `${ok ? '성공' : '실패'}: ${name} (${item.stock_code || ''}) - ${detail}`;
+        });
+        alert(`${orderLabel} 주문 결과
+전체 ${data.total_count ?? stocks.length}개 / 성공 ${data.success_count ?? 0}개 / 실패 ${data.failure_count ?? 0}개
+
+${lines.join('\n')}`);
+    } catch (err) {
+        alert(`${orderLabel} 주문 처리 오류: ${err.message || err}`);
+    } finally {
+        button.disabled = false;
+        button.textContent = originalText;
+    }
+}
+
+async function handleStrategyButton() {
+    const title = document.querySelector('.title-area h1')?.textContent?.trim() || '';
+    if (!/^\d+/.test(title)) { location.href = '/strategy'; return; }
+
+    const mode = document.querySelector('input[name="mode"]:checked')?.value || 'etc';
+    if (mode !== 'buy' && mode !== 'sell') { alert('매수나 매도를 선택하세요.'); return; }
+
+    const accountId = document.getElementById('mesu-account-select')?.value || '';
+    const stocks = getCheckedBuyStocks();
+    if (!accountId) { alert('자동매매 계좌를 선택해 주세요.'); return; }
+    if (!stocks.length) { alert('자동매매할 종목을 체크해 주세요.'); return; }
+
+    const button = document.getElementById('strategy-auto-trade-button');
+    const strategyId = title.match(/^(\d+)/)?.[1] || '';
+    const orderLabel = mode === 'buy' ? '매수 주문 중' : '대주매도 주문 중';
+    const quantity = Math.max(1, Number(document.getElementById('mesu-quantity')?.value || 1));
+    const tp = document.getElementById('mesu-take-profit-pct')?.value;
+    const sl = document.getElementById('mesu-stop-loss-pct')?.value;
+    const daysEnabled = document.getElementById('period-medo-enabled')?.checked;
+    const days = document.getElementById('period-medo-days')?.value;
+    const exitText = `익절 ${tp || '미설정'}%, 손절 ${sl || '미설정'}%`;
+    const periodText = daysEnabled && days !== '' ? `${days}일 지나면 손절` : '기간매도 미설정';
+
+    if (!confirm(`[${title}] ${mode === 'buy' ? '매수' : '대주매도'}: 선택한 ${stocks.length}개 종목을 종목당 ${quantity}주씩 실행합니다.`)) return;
+
+    const overlay = document.getElementById('autoTradeOverlay');
+    const rows = document.getElementById('autoTradeRows');
+    const count = document.getElementById('autoTradeCount');
+    const progress = document.getElementById('autoTradeProgress');
+    const note = document.getElementById('autoTradeNote');
+    const titleEl = document.getElementById('autoTradeTitle');
+    titleEl.textContent = orderLabel;
+    const popupSummary = document.getElementById('autoTradeExitSummary');
+    if (popupSummary) popupSummary.textContent = `(${exitText} · ${periodText})`;
+    const closeButton = document.getElementById('autoTradeCloseButton');
+    closeButton.disabled = true;
+    closeButton.style.background = '#e2e8f0';
+    closeButton.style.color = '#64748b';
+    closeButton.style.cursor = 'not-allowed';
+    count.textContent = `0 / ${stocks.length}`;
+    progress.style.width = '0%';
+    note.textContent = '첫 번째 종목 주문을 준비하고 있습니다.';
+    note.style.color = '#64748b';
+    rows.innerHTML = stocks.map((stock, i) => `<div data-code="${String(stock.code).replace(/[^0-9A-Za-z]/g, '')}" style="padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;"><div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 9px;"><span style="font-size:17px;font-weight:750;color:#0f172a;">${i + 1}. ${stock.name} ${quantity}주</span></div><div class="auto-trade-status" style="margin-top:7px;font-size:13px;font-weight:700;color:#64748b;">주문 대기</div></div>`).join('');
+    overlay.style.display = 'flex';
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = '자동매매 실행 중...';
+
+    let completed = 0, successCount = 0, failureCount = 0;
+    try {
+        // 종목별로 API를 한 번씩 호출해 주문이 끝날 때마다 진행률을 갱신합니다.
+        for (let i = 0; i < stocks.length; i++) {
+            const stock = stocks[i];
+            const row = rows.children[i];
+            const status = row.querySelector('.auto-trade-status');
+            status.textContent = '주문 요청 중...';
+            status.style.color = '#2563eb';
+            note.textContent = `${i + 1}/${stocks.length} ${stock.name} 주문 처리 중`;
+            try {
+                const res = await fetch('/api/strategy/auto-trade', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ account_id: accountId, strategy: title, strategy_id: strategyId, mode, stocks: [stock] })
+                });
+                let data;
+                try { data = await res.json(); } catch (_) { data = {}; }
+                if (!res.ok) throw new Error(data.detail || data.message || `HTTP ${res.status} 주문 요청 실패`);
+                const item = Array.isArray(data.results) ? data.results[0] : null;
+                if (!item) throw new Error(data.message || '주문 결과가 반환되지 않았습니다.');
+                if (item.success === true) {
+                    successCount++;
+                    status.textContent = `✓ 주문 접수: ${item.message || item.msg1 || '성공'}`;
+                    status.style.color = '#15803d';
+                } else {
+                    failureCount++;
+                    let errorMessage = String(item.message || item.msg1 || '주문 실패 사유 없음');
+                    errorMessage = errorMessage.replace(
+                        /주문가능현금 부족:\s*보유\s*([\d,]+원)\s*\/\s*예상 주문금액\s*([\d,]+원)/,
+                        '현금 부족 ($1 보유) / 주문금액 $2'
+                    );
+                    status.textContent = `✕ 실패: ${errorMessage}`;
+                    status.style.color = '#dc2626';
+                }
+            } catch (err) {
+                failureCount++;
+                status.textContent = `✕ 오류: ${err.message || String(err)}`;
+                status.style.color = '#dc2626';
+            }
+            completed++;
+            count.textContent = `${completed} / ${stocks.length}`;
+            progress.style.width = `${completed / stocks.length * 100}%`;
+        }
+        titleEl.textContent = '자동매매 처리 완료';
+        count.textContent = `${successCount}개 성공 / ${failureCount}개 실패`;
+        note.textContent = failureCount ? '실패한 종목의 오류 메시지를 확인하세요.' : '모든 주문 접수 처리가 끝났습니다.';
+        note.style.color = failureCount ? '#dc2626' : '#15803d';
+        closeButton.disabled = false;
+        closeButton.style.background = '#fff';
+        closeButton.style.color = '#0f172a';
+        closeButton.style.cursor = 'pointer';
+        note.textContent += ' 닫기 버튼을 누르면 창이 닫힙니다.';
+    } finally {
+        button.disabled = false;
+        button.textContent = originalText;
+    }
+}
+
+function closeAutoTradeOverlay() {
+    const closeButton = document.getElementById('autoTradeCloseButton');
+    if (!closeButton || closeButton.disabled) return;
+    document.getElementById('autoTradeOverlay').style.display = 'none';
+}
 
 async function openGroupModal() {
     const selectedStocks = Array.from(document.querySelectorAll('.stock-item-checkbox:checked'))
@@ -255,5 +600,13 @@ function goGoldenFromModal() {
     sessionStorage.setItem("golden_sql", CURRENT_SQL);
     sessionStorage.setItem("golden_key", CURRENT_KEY);
     location.href = "/golden";
+}
+</script>
+
+<script>
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', loadMesuAccounts, { once: true });
+} else {
+    loadMesuAccounts();
 }
 </script>

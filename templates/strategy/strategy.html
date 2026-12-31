@@ -1,8 +1,8 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="UTF-8">
-  <title>🚀 매매전략</title>
+  <title>🚀 자동매매 전략</title>
 
   <link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard.css">
   <script src="/static/strategy/st_sql_map.js"></script>
@@ -13,6 +13,10 @@
       background-color: #ffffff;
       margin: 25px;
       color: #1e293b;
+      min-height: calc(100vh - 50px);
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
     }
 
     /* ================= HEADER ================= */
@@ -183,7 +187,7 @@
 
 <!-- HEADER -->
 <div class="header-container">
-  <h1>🚀 매매전략</h1>
+  <h1>🚀 자동매매 전략</h1>
 
   <div style="display:flex; gap:8px;">
     <a href="/golden" style="text-decoration:none;height:100%;">
@@ -202,8 +206,18 @@
   </div>
 </div>
 
-<!-- ================= STRATEGIES ================= -->
+<!-- ================= AUTO TRADE STRATEGY ================= -->
 <div class="st-grid">
+  <div class="st-card" onclick="location.href='/st_001'" style="max-width:360px;min-height:82px;border:2px solid #94a3b8;">
+    <div class="st-header">
+      <div class="st-name">1호 전략</div>
+    </div>
+    <div class="st-desc">MACD, 재무 반영</div>
+  </div>
+</div>
+
+<!-- ================= OTHER STRATEGIES ================= -->
+<div class="st-grid" style="margin-top:auto;">
 
   <!-- MACD -->
   <div class="st-card" onclick="location.href='/st_macd'">
