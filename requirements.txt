@@ -10,6 +10,7 @@ numpy
 openpyxl
 beautifulsoup4
 lxml
+websocket-client
 finance-datareader==0.9.208
 
 
