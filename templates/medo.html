@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>매도 예약</title>
+<link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard-subset.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#202833;font-family:'Pretendard',sans-serif;font-size:14px}.wrap{max-width:1450px;margin:1px auto;padding:0 18px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}.top h2{margin:0;font-size:23px}.panel{background:#fff;border:1px solid #e1e6eb;border-radius:10px;padding:18px;margin-bottom:1px;box-shadow:0 1px 3px #00000008}.form-grid{position:relative;display:grid;grid-template-columns:180px 90px 420px 70px 100px 100px auto;gap:12px;align-items:end;width:100%;max-width:100%;padding-right:100px;column-gap:3px;row-gap:3px}.form-grid .field{min-width:0}.form-grid .field select,.form-grid .field input{max-width:100%}.field label{display:block;font-weight:600;margin-bottom:6px;color:#46515e}.field input,.field select{width:100%;height:38px;border:1px solid #ccd4dc;border-radius:6px;padding:0 9px;background:#fff;color:#202833}.buttons{display:flex;gap:3px;flex-wrap:wrap}.btn{height:38px;padding:0 15px;border:0;border-radius:6px;background:#2459a6;color:#fff;font-weight:600;cursor:pointer}.btn.gray{background:#66717d}.btn.account-nav{height:38px;min-width:86px;padding:0 10px;background:#fff;color:#202833;border:1px solid #777;border-radius:6px;font-size:13px;font-weight:600;white-space:nowrap}.account-nav-field{position:absolute;right:0;bottom:0}.visible-pnl{position:absolute;right:91px;bottom:5px;font-weight:700;font-size:20px;white-space:nowrap;letter-spacing:-.35px}.visible-pnl .pnl-label{font-size:15px;font-weight:600}.visible-pnl .rate-text{margin-left:2px;font-size:17px;font-weight:600;letter-spacing:-.25px}@media(max-width:700px){.visible-pnl{right:0;bottom:48px;font-size:17px}.visible-pnl .rate-text{font-size:14px}}.btn.sell-reserve{background:linear-gradient(135deg,#2563eb 0%,#1e40af 100%);color:#fff;box-shadow:0 2px 5px rgba(30,64,175,.22);transition:background .18s ease,box-shadow .18s ease,transform .18s ease}.btn.sell-reserve:hover:not(:disabled){background:linear-gradient(135deg,#1d4ed8 0%,#1e3a8a 100%);box-shadow:0 3px 8px rgba(30,64,175,.28)}.btn.sell-reserve:active:not(:disabled){transform:translateY(1px)}.btn:disabled{opacity:.5;cursor:not-allowed}.table-wrap td .btn{height:18px;padding:0 10px;font-size:11px;line-height:18px;border-radius:4px}.hint{font-size:12px;color:#697582;margin-top:10px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.toolbar h3{margin:0;font-size:17px}.table-wrap{overflow:auto;max-height:520px}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{padding:5px 9px;border-bottom:1px solid #e8edf1;text-align:center}th{position:sticky;top:0;z-index:2;background:#f5f6f7;color:#4c5865;font-weight:700}td.left{text-align:left}.status{font-weight:700}.filter-header{position:sticky;cursor:pointer;user-select:none}.price-column-header{font-family:'Pretendard',sans-serif !important;font-size:15px;font-weight:900 !important;-webkit-text-stroke:0 !important;text-shadow:none !important;letter-spacing:-.2px}.take-profit-header{background:#FCE8E8 !important;color:#c62828 !important;font-weight:900 !important}.current-price-header{background:#E8EEF5 !important;color:#202833 !important;font-weight:900 !important}.stop-loss-header{background:#DCEBFF !important;color:#1756a9 !important;font-weight:900 !important}#rows td:nth-child(11){background:#FFF7F7}#rows td:nth-child(13){background:#F4F8FF}.filter-header:hover{background:#eaf0f6}.filter-menu{position:fixed;top:0;left:0;min-width:170px;max-height:min(260px, calc(100vh - 20px));overflow:auto;background:#fff;border:1px solid #cbd4dd;border-radius:7px;box-shadow:0 5px 18px #0002;padding:8px;text-align:left;z-index:20;color:#202833;font-weight:400}.filter-menu label{display:flex;align-items:center;gap:7px;padding:5px 4px;cursor:pointer;font-size:12px}.filter-menu .filter-actions{display:flex;gap:6px;border-bottom:1px solid #e8edf1;padding-bottom:6px;margin-bottom:5px}.filter-menu .filter-all{font-weight:700;border-bottom:0;padding:4px 2px}.filter-menu button{font-size:11px;padding:3px 7px;border:1px solid #ccd4dc;background:#f7f9fb;border-radius:4px;cursor:pointer}.ACTIVE{color:#bd3c42}.STOP_SELL_PENDING,.CANCEL_PENDING{color:#a05a00}.COMPLETED{color:#2459a6}.ERROR{color:#bd3c42}.CANCELLED{color:#777}.message{padding:10px 12px;border-radius:6px;background:#eef3f8;color:#34495e;margin-top:12px;display:none}.empty{text-align:center;color:#87919b;padding:28px}.price{font-variant-numeric:tabular-nums}.price-neutral{font-weight:700}.price-up{color:#d32f2f;font-weight:700}.price-down{color:#2468c9;font-weight:700}.rate-text{font-size:11px;font-weight:500}.target-price{font-size:12px;color:#202833;font-weight:500}.target-rate{font-size:10px;color:#202833;font-weight:400}@media(max-width:1100px){.form-grid{grid-template-columns:180px 90px minmax(180px,1.5fr) 70px 100px 100px auto}}@media(max-width:700px){.form-grid{width:100%;grid-template-columns:repeat(2,minmax(0,1fr));padding-right:0;padding-bottom:42px}.form-grid .field:nth-child(3){grid-column:span 2}.account-nav-field{bottom:0}}@media(max-width:520px){.form-grid{grid-template-columns:1fr}.wrap{padding:0 10px}.panel{padding:13px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="panel">
+    <div class="form-grid">
+      <div class="field"><label for="account">계좌</label><select id="account"><option value="">계좌 선택</option>{% for a in accounts %}<option value="{{ a.account_id }}">{{ a.account_name }} ({{ a.account_number }})</option>{% endfor %}</select></div>
+      <div class="field"><label for="positionType">보유유형</label><select id="positionType"><option value="normal">매수</option><option value="short">대주매도</option></select></div>
+      <div class="field"><label for="holding">보유종목</label><select id="holding" disabled><option value="">계좌를 먼저 선택하세요</option></select></div>
+      <div class="field"><label for="qty">예약수량</label><input id="qty" type="number" min="1" step="1" placeholder="수량"></div>
+      <div class="field"><label for="tp">익절가</label><input id="tp" type="number" min="1" step="1" placeholder="원"></div>
+      <div class="field"><label for="sl">손절가</label><input id="sl" type="number" min="1" step="1" placeholder="원"></div>
+      <div class="field"><button id="registerBtn" class="btn sell-reserve" onclick="registerReservation()">매도 예약</button></div>
+      <div id="visiblePnl" class="visible-pnl">총손익 -</div><div class="field account-nav-field"><button type="button" class="btn account-nav" onclick="location.href='/account'">💳 계좌</button></div>
+    </div>
+    <div id="message" class="message"></div>
+  </section>
+  <section class="panel">
+    <div class="toolbar"><h3>매도 예약</h3><span id="count" class="hint"></span></div>
+    <div class="table-wrap"><table><thead><tr><th>ID</th><th class="filter-header" data-filter="account">계좌 ▾</th><th class="filter-header" data-filter="strategy">전략 ▾</th><th class="filter-header" data-filter="stock">종목 ▾</th><th class="filter-header" data-filter="type">유형 ▾</th><th>매수일시</th><th>예약수량</th><th>잔여수량</th><th>매수가</th><th>체결수량</th><th class="price-column-header take-profit-header">익절가</th><th class="price-column-header current-price-header">현재가</th><th class="price-column-header stop-loss-header">손절가</th><th>총손익</th><th class="filter-header" data-filter="status">상태 ▾</th><th>관리</th></tr></thead><tbody id="rows"><tr><td colspan="16" class="empty">조회 중입니다.</td></tr></tbody></table></div>
+  </section>
+</div>
+<script>
+const $=id=>document.getElementById(id);let holdings=[];let reservationRows=[];const currentPrices=new Map();const buyPrices=new Map();const reservationOrdersCache=new Map();const medoSockets=new Map();
+function msg(text,isError=false){const el=$('message');el.textContent=text;el.style.display='block';el.style.background=isError?'#fff0f0':'#eef3f8';el.style.color=isError?'#a12d34':'#34495e'}
+async function request(url,options={}){const r=await fetch(url,{headers:{'Content-Type':'application/json'},...options});let data;try{data=await r.json()}catch{data={}}if(!r.ok)throw new Error(data.detail||data.error||`HTTP ${r.status}`);return data}
+function num(v){return Number(v||0).toLocaleString('ko-KR')}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function isShortHolding(h){return String(h.trade_type||'').trim()==='유통대주'||String(h.stock_name||'').includes('(공매도)')}
+function dateTimeText(date,time){const d=String(date||'').replace(/\D/g,'');const t=String(time||'').replace(/\D/g,'').padStart(6,'0');if(d.length<8)return '-';return `${d.slice(4,6)}-${d.slice(6,8)} ${t.slice(0,2)}:${t.slice(2,4)}`}
+function orderKey(o){const d=String(o.order_date||'').replace(/\D/g,'').slice(0,8);const t=String(o.execution_time||o.order_time||'').replace(/\D/g,'').padStart(6,'0').slice(0,6);return d+t}
+function orderDateTime(o){const k=orderKey(o);return k.length>=14?`${k.slice(0,4)}-${k.slice(4,6)}-${k.slice(6,8)}T${k.slice(8,10)}:${k.slice(10,12)}:${k.slice(12,14)}`:''}
+function dateTimeText(date,time){const d=String(date||'').replace(/\D/g,'');const t=String(time||'').replace(/\D/g,'').padStart(6,'0');if(d.length<8)return '-';return `${d.slice(4,6)}-${d.slice(6,8)} ${t.slice(0,2)}:${t.slice(2,4)}`}
+function isShortOrder(o){return String(o.trade_type_name||'').startsWith('유대')||String(o.side_name||'').startsWith('유대')}
+function buildNormalLots(holdings,orders,reservations,accountId){
+ const lots=[];const linked=new Map();
+ for(const r of reservations||[]){
+  if(String(r.account_id||'')!==accountId||String(r.position_type||'normal')!=='normal'||!r.buy_datetime)continue;
+  let nos=r.sell_order_nos||[];if(typeof nos==='string'){try{nos=JSON.parse(nos)}catch{nos=[]}}
+  for(const no of nos)if(no)linked.set(String(no),String(r.buy_datetime).slice(0,19));
+  if(r.sell_order_no)linked.set(String(r.sell_order_no),String(r.buy_datetime).slice(0,19));
+ }
+ const byCode=new Map((holdings||[]).filter(h=>!isShortHolding(h)).map(h=>[String(h.stock_code||'').trim().padStart(6,'0'),h]));
+ for(const [code,h] of byCode){
+  const trades=(orders||[]).filter(o=>String(o.stock_code||'').trim().padStart(6,'0')===code&&!isShortOrder(o)&&Number(String(o.execution_quantity||0).replace(/,/g,''))>0&&['01','02'].includes(String(o.side||''))).sort((a,b)=>orderKey(a).localeCompare(orderKey(b))||String(a.order_no||'').localeCompare(String(b.order_no||'')));
+  const codeLots=[];
+  for(const o of trades){
+   const q=Number(String(o.execution_quantity||0).replace(/,/g,''));
+   if(String(o.side||'')==='02'){
+    const dt=orderDateTime(o);if(!dt)continue;
+    codeLots.push({holding:h,stock_code:code,stock_name:h.stock_name,buy_datetime:dt,lot_quantity:q,remaining_lot_qty:q,buy_price:Number(String(o.execution_price||0).replace(/,/g,'')),holding_quantity:q,sellable_quantity:0,loan_date:null});
+   }else{
+    let left=q;const linkedAt=linked.get(String(o.order_no||''));
+    const targets=linkedAt?codeLots.filter(l=>l.buy_datetime.slice(0,19)===linkedAt):codeLots;
+    for(const lot of targets){if(left<=0)break;const used=Math.min(left,lot.remaining_lot_qty);lot.remaining_lot_qty-=used;left-=used;}
+   }
+  }
+  const actual=Math.max(0,Number(String(h.holding_quantity||0).replace(/,/g,''))||0);
+  let known=codeLots.reduce((n,x)=>n+x.remaining_lot_qty,0);
+  if(known>actual){let excess=known-actual;for(const lot of codeLots){const used=Math.min(excess,lot.remaining_lot_qty);lot.remaining_lot_qty-=used;excess-=used;if(excess<=0)break;}}
+  let sellableLeft=Math.max(0,Number(String(h.sellable_quantity??h.holding_quantity??0).replace(/,/g,''))||0);
+  for(const lot of codeLots){
+   if(lot.remaining_lot_qty<=0)continue;
+   const reserved=(reservations||[]).filter(r=>String(r.account_id||'')===accountId&&String(r.stock_code||'').trim().padStart(6,'0')===code&&String(r.position_type||'normal')==='normal'&&String(r.buy_datetime||'').slice(0,19)===lot.buy_datetime.slice(0,19)&&['ACTIVE','CANCEL_PENDING','STOP_CANCEL_PENDING','STOP_SELL_PENDING','ERROR'].includes(String(r.status||'').toUpperCase())).reduce((n,r)=>n+Number(r.remaining_qty||0),0);
+   lot.remaining_lot_qty=Math.max(0,lot.remaining_lot_qty-reserved);
+   lot.holding_quantity=lot.remaining_lot_qty;
+   lot.sellable_quantity=Math.min(lot.remaining_lot_qty,sellableLeft);sellableLeft=Math.max(0,sellableLeft-lot.sellable_quantity);
+   if(lot.remaining_lot_qty>0)lots.push(lot);
+  }
+ }
+ return lots;
+}
+function findHoldingOrder(h,orders,kind){if(kind==='normal'&&h.buy_datetime)return {order_date:h.buy_datetime.slice(0,10).replace(/-/g,''),order_time:h.buy_datetime.slice(11,19).replace(/:/g,''),execution_price:h.buy_price};const code=String(h.stock_code||'').trim().padStart(6,'0');const rows=(orders||[]).filter(o=>String(o.stock_code||'').trim().padStart(6,'0')===code&&Number(String(o.execution_quantity||0).replace(/,/g,''))>0);if(kind==='short'){const loanDate=String(h.loan_date||'').replace(/\D/g,'');const candidates=rows.filter(o=>isShortOrder(o)&&String(o.side||'')==='01');const matched=candidates.filter(o=>String(o.order_date||'').replace(/\D/g,'')===loanDate);return (matched.length?matched:candidates).sort((a,b)=>orderKey(a).localeCompare(orderKey(b)))[0]||null}return rows.filter(o=>String(o.side||'')==='02'&&!isShortOrder(o)).sort((a,b)=>orderKey(b).localeCompare(orderKey(a)))[0]||null}
+function findHoldingDateTime(h,orders,kind){if(kind==='normal'&&h.buy_datetime)return dateTimeText(h.buy_datetime.slice(0,10).replace(/-/g,''),h.buy_datetime.slice(11,19).replace(/:/g,''));const row=findHoldingOrder(h,orders,kind);return row?dateTimeText(row.order_date,row.order_time):(kind==='short'?dateTimeText(h.loan_date,''):'-')}
+function setDefaultPrices(h,orders,kind){const row=findHoldingOrder(h,orders,kind);const price=Number(String(row?.execution_price||h.buy_price||'').replace(/,/g,''));$('tp').value=price>0?String(Math.round(price)):'';$('sl').value=price>0?String(Math.round(price)):''}
+async function loadHoldings(){const id=$('account').value;const sel=$('holding');sel.innerHTML='<option value="">잔고 조회 중...</option>';sel.disabled=true;if(!id)return;try{const endDate=new Date();const startDate=new Date(endDate);startDate.setFullYear(startDate.getFullYear()-5);const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;const [balanceData,reservationData,orderData]=await Promise.all([request(`/api/account/balance?account_id=${encodeURIComponent(id)}`),request(`/api/medo?account_id=${encodeURIComponent(id)}`),request(`/api/account/orders?account_id=${encodeURIComponent(id)}&start_date=${ymd(startDate)}&end_date=${ymd(endDate)}`).catch(()=>({filled:[]}))]);const balanceHoldings=balanceData.holdings||[];const filledOrders=orderData.filled||[];window.filledOrders=filledOrders;const reservations=reservationData.reservations||[];const kind=$('positionType').value;let filtered;if(kind==='normal'){filtered=buildNormalLots(balanceHoldings,filledOrders,reservations,id)}else{const monitored=new Set(reservations.filter(r=>['ACTIVE','CANCEL_PENDING','STOP_CANCEL_PENDING','STOP_SELL_PENDING','ERROR'].includes(String(r.status||'').toUpperCase())&&String(r.account_id||'')===id&&String(r.position_type||'normal')==='short').map(r=>`${String(r.stock_code||'').padStart(6,'0')}|${String(r.loan_date||'').replace(/-/g,'')}`));filtered=balanceHoldings.filter(h=>Number(String(h.holding_quantity||0).replace(/,/g,''))>0&&isShortHolding(h)&&!monitored.has(`${String(h.stock_code||'').trim().padStart(6,'0')}|${String(h.loan_date||'').replace(/-/g,'')}`))}holdings=filtered;sel.innerHTML='<option value="">보유종목 선택</option>';filtered.forEach((h,i)=>{const o=document.createElement('option');o.value=String(i);const acquiredAt=findHoldingDateTime(h,filledOrders,kind);const strategy=String(h.strategy||'').trim();o.textContent=`${h.stock_name} · 잔고 ${num(h.holding_quantity)}주 · ${kind==='short'?'대출일시':'매수일시'} ${acquiredAt}${strategy?` · ${strategy}`:''}`;sel.appendChild(o)});sel.disabled=false;if(!filtered.length)msg(kind==='short'?'예약되지 않은 대주 잔고가 없습니다.':'매수 체결일시를 확인할 수 있는 미예약 잔고가 없습니다.')}catch(e){sel.innerHTML='<option value="">잔고 조회 실패</option>';msg(e.message,true)}}
+$('account').addEventListener('change',loadHoldings);
+$('positionType').addEventListener('change',()=>{$('tp').value='';$('sl').value='';if($('account').value)loadHoldings()});
+$('account').addEventListener('change',()=>{$('tp').value='';$('sl').value='';$('qty').value=''});
+$('holding').addEventListener('change',()=>{const h=holdings[Number($('holding').value)];if(h){$('qty').value=h.sellable_quantity||h.holding_quantity||'';setDefaultPrices(h,window.filledOrders||[],$('positionType').value)}else{$('qty').value='';$('tp').value='';$('sl').value=''}});
+let reservationSubmitting=false;async function registerReservation(){if(reservationSubmitting)return;const button=$('registerBtn');reservationSubmitting=true;button.disabled=true;button.textContent='등록 중...';try{const h=holdings[Number($('holding').value)];if(!h)throw new Error('보유종목을 선택하세요.');const kind=$('positionType').value;const payload={account_id:$('account').value,stock_code:h.stock_code,stock_name:h.stock_name,position_type:kind,loan_date:h.loan_date||'',buy_datetime:h.buy_datetime||'',reserve_qty:$('qty').value,take_profit_price:$('tp').value,stop_loss_price:$('sl').value};const result=await request('/api/medo',{method:'POST',body:JSON.stringify(payload)});if(result.order?.success===false){msg(`예약 ${result.reserve_id}번 등록. ${result.order.message||'익절가 주문은 10분 후 재시도합니다.'}`)}else{msg(`예약 ${result.reserve_id}번 등록 및 익절 지정가 주문 접수 완료 (주문번호 ${result.order?.order_no||'-'}).`)}await refreshPageData()}catch(e){msg(e.message,true)}finally{reservationSubmitting=false;button.disabled=false;button.textContent='매도 예약'}}
+function reservationBuyPrice(r,orders){
+ const code=String(r.stock_code||'').trim().padStart(6,'0');
+ const rows=(orders||[]).filter(o=>String(o.stock_code||'').trim().padStart(6,'0')===code&&Number(String(o.execution_quantity||0).replace(/,/g,''))>0);
+ let candidates=[];
+ if(String(r.position_type||'normal')==='short'){
+  const loan=String(r.loan_date||'').replace(/\D/g,'').slice(0,8);
+  candidates=rows.filter(o=>isShortOrder(o)&&String(o.side||'')==='01'&&String(o.order_date||'').replace(/\D/g,'').slice(0,8)===loan);
+ }else{
+  const target=String(r.buy_datetime||'').replace('T',' ').slice(0,19).replace(/[-: ]/g,'');
+  candidates=rows.filter(o=>String(o.side||'')==='02'&&!isShortOrder(o)&&orderKey(o)===target);
+ }
+ const qty=candidates.reduce((n,o)=>n+(Number(String(o.execution_quantity||0).replace(/,/g,''))||0),0);
+ const amount=candidates.reduce((n,o)=>n+(Number(String(o.execution_quantity||0).replace(/,/g,''))||0)*(Number(String(o.execution_price||0).replace(/,/g,''))||0),0);
+ return qty>0?amount/qty:0;
+}
+async function loadReservationBuyPrices(rows){
+ const accounts=[...new Set(rows.map(r=>String(r.account_id||'')).filter(Boolean))];
+ const endDate=new Date();const startDate=new Date(endDate);startDate.setFullYear(startDate.getFullYear()-5);
+ const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+ await Promise.all(accounts.map(async id=>{
+  try{
+   let orders=reservationOrdersCache.get(id);
+   if(!orders){const data=await request(`/api/account/orders?account_id=${encodeURIComponent(id)}&start_date=${ymd(startDate)}&end_date=${ymd(endDate)}`);orders=data.filled||[];reservationOrdersCache.set(id,orders)}
+   rows.filter(r=>String(r.account_id||'')===id).forEach(r=>buyPrices.set(String(r.id),reservationBuyPrice(r,orders)));
+  }catch(e){console.warn(`예약 매수가 조회 실패 (${id})`,e)}
+ }));
+}
+function syncMedoSockets(rows){
+ const grouped=new Map();
+ const activeStatuses=new Set(['ACTIVE']);
+ for(const r of rows){if(!activeStatuses.has(String(r.status||'').toUpperCase()))continue;const accountId=String(r.account_id||'').trim();const code=String(r.stock_code||'').trim().padStart(6,'0');if(!accountId||!/^\d{6}$/.test(code))continue;if(!grouped.has(accountId))grouped.set(accountId,new Set());grouped.get(accountId).add(code)}
+ for(const [accountId,entry] of medoSockets){
+  const wanted=grouped.get(accountId)||new Set();
+  if([...entry.codes].every(c=>wanted.has(c))&&[...wanted].every(c=>entry.codes.has(c)))continue;
+  try{entry.ws.close()}catch{}medoSockets.delete(accountId);
+ }
+ for(const [accountId,codes] of grouped){
+  if(medoSockets.has(accountId)||!codes.size)continue;
+  const list=[...codes];const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/account`);
+  medoSockets.set(accountId,{ws,codes:new Set(list)});
+  ws.onopen=()=>ws.send(JSON.stringify({account_id:accountId,code:list[0],watch_codes:list.slice(1)}));
+  ws.onmessage=event=>{let data;try{data=JSON.parse(event.data)}catch{return}if(!['trade','hoga'].includes(data.type))return;const code=String(data.stock_code||'').trim().padStart(6,'0');const price=Number(data.current_price||data.execution_price||0);if(!code||price<=0)return;currentPrices.set(`${accountId}|${code}`,price);renderReservationRows()};
+  ws.onerror=()=>{};
+ }
+}
+function firstPositive(...values){
+ for(const value of values){const n=Number(String(value??'').replace(/,/g,''));if(Number.isFinite(n)&&n>0)return n;}
+ return 0;
+}
+function terminalKind(r,status){
+ const raw=[r.completion_type,r.close_reason,r.exit_reason,r.sell_reason,r.result_type,r.reason,r.status_detail,r.status_name,status].filter(Boolean).join(' ').toUpperCase();
+ if(status==='CANCELLED'||raw.includes('CANCEL')||raw.includes('취소'))return 'cancel';
+ if(raw.includes('STOP_LOSS')||raw.includes('STOPLOSS')||raw.includes('손절'))return 'stop';
+ if(raw.includes('TAKE_PROFIT')||raw.includes('TAKEPROFIT')||raw.includes('익절'))return 'take';
+ return '';
+}
+const activeFilters={account:new Set(),strategy:new Set(),stock:new Set(),type:new Set(),status:new Set()};
+let openFilterKey=null;
+const filterFields={
+ account:r=>String(r.account_id||''),
+ strategy:r=>String(r.strategy||'').trim()||'(빈칸)',
+ stock:r=>String(r.stock_name||''),
+ type:r=>r.position_type==='short'?'대주매도':'매수',
+ status:r=>{
+  const st=String(r.status||'').toUpperCase();const k=terminalKind(r,st);
+  if(k==='cancel')return '취소';
+  if(st==='COMPLETED')return r.position_type==='short'?'대주매수완료':'매도완료';
+  return st;
+ }
+};
+function filteredReservationRows(){
+ return reservationRows.filter(r=>Object.keys(activeFilters).every(key=>{
+  const selected=activeFilters[key];return selected.size===0||selected.has(filterFields[key](r));
+ }));
+}
+function renderFilterMenus(){
+ // 메뉴는 document.body에 생성되므로, 다시 그리기 전에 기존 메뉴를 모두 제거해 누적되지 않게 합니다.
+ document.querySelectorAll('body > .filter-menu').forEach(menu=>menu.remove());
+ document.querySelectorAll('.filter-header').forEach(th=>{
+  const key=th.dataset.filter;const values=[...new Set(reservationRows.map(r=>filterFields[key](r)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+  const old=th.querySelector('.filter-menu');if(old)old.remove();
+  const menu=document.createElement('div');menu.className='filter-menu';menu.style.display=openFilterKey===key?'block':'none';menu.addEventListener('click',e=>e.stopPropagation());
+  const actions=document.createElement('div');actions.className='filter-actions';
+  const allLabel=document.createElement('label');allLabel.className='filter-all';
+  const master=document.createElement('input');master.type='checkbox';
+  const selected=activeFilters[key];
+  master.checked=selected.size===0||values.every(v=>selected.has(v));
+  master.indeterminate=selected.size>0&&selected.size<values.length;
+  const allText=document.createElement('span');allText.textContent=master.checked?'전체 해제':'전체 선택';
+  master.addEventListener('click',e=>e.stopPropagation());
+  master.addEventListener('change',()=>{
+   const checkAll=master.checked;
+   allText.textContent=checkAll?'전체 해제':'전체 선택';
+   menu.querySelectorAll('label:not(.filter-all) input[type="checkbox"]').forEach(cb=>{cb.checked=checkAll;});
+   // 전체 선택은 해당 필터를 해제해 모든 항목을 표시하고, 전체 해제는 결과를 비웁니다.
+   activeFilters[key]=checkAll?new Set():new Set(['__NONE__']);
+   renderReservationRows();
+  });
+  allLabel.append(master,allText);actions.append(allLabel);menu.append(actions);
+  values.forEach(value=>{
+   const label=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';
+   cb.checked=selected.size===0||selected.has(value);
+   cb.addEventListener('click',e=>e.stopPropagation());
+   cb.addEventListener('change',()=>{
+    const checkedValues=[...menu.querySelectorAll('label:not(.filter-all) input[type="checkbox"]')]
+      .filter(item=>item.checked)
+      .map(item=>item.parentElement.textContent.trim());
+    activeFilters[key]=checkedValues.length===values.length?new Set():new Set(checkedValues.length?checkedValues:['__NONE__']);
+    master.checked=checkedValues.length===values.length;
+    master.indeterminate=checkedValues.length>0&&checkedValues.length<values.length;
+    allText.textContent=master.checked?'전체 해제':'전체 선택';
+    renderReservationRows();
+   });
+   label.append(cb,document.createTextNode(value));menu.append(label);
+  });
+  document.body.append(menu);
+  const placeMenu=()=>{
+   const rect=th.getBoundingClientRect();
+   menu.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-178))+'px';
+   menu.style.top=Math.max(8,Math.min(rect.bottom,window.innerHeight-80))+'px';
+   menu.style.maxHeight=Math.max(80,window.innerHeight-Math.max(8,rect.bottom)-12)+'px';
+  };
+  if(openFilterKey===key)placeMenu();
+  th.onclick=e=>{
+   e.stopPropagation();
+   const shouldOpen=openFilterKey!==key;
+   document.querySelectorAll('.filter-menu').forEach(m=>{m.style.display='none';});
+   openFilterKey=shouldOpen?key:null;
+   menu.style.display=shouldOpen?'block':'none';
+   if(shouldOpen)placeMenu();
+  };
+ });
+}
+document.addEventListener('click',()=>{openFilterKey=null;document.querySelectorAll('.filter-menu').forEach(m=>m.style.display='none');});
+function renderReservationRows(){
+ const rows=filteredReservationRows();renderFilterMenus();
+ let visibleTotalPnl=0,visibleTotalCost=0;
+ $('count').textContent=`${rows.length}건`;
+ $('rows').innerHTML=rows.length?rows.map(r=>{
+  const isShort=r.position_type==='short';const rawBuyTime=String(r.buy_datetime||'-').slice(0,16).replace('T',' ');const buyTime=rawBuyTime==='-'?'-':rawBuyTime.replace(/^\d{4}-/, '');const rawLoanDate=String(r.loan_date||'-');const loanDate=rawLoanDate.length===8?`${rawLoanDate.slice(4,6)}-${rawLoanDate.slice(6,8)}`:rawLoanDate;const status=String(r.status||'').toUpperCase();const buy=buyPrices.get(String(r.id))||0;const current=currentPrices.get(`${r.account_id}|${String(r.stock_code||'').padStart(6,'0')}`)||0;
+  const kind=terminalKind(r,status);let currentCell='-';
+  if(kind==='cancel'){
+   currentCell='<span class="price" style="color:#202833;font-weight:600">취소</span>';
+  }else if(kind==='take'||kind==='stop'){
+   const finalPrice=firstPositive(r.sell_execution_price,r.exit_execution_price,r.actual_sell_price,r.execution_price,r.sell_price,r.exit_price,r.avg_sell_price,r.completed_price);
+   const label=kind==='take'?'익절':'손절';const color=kind==='take'?'price-up':'price-down';
+   let rateHtml='';
+   if(buy>0&&finalPrice>0){const rate=(isShort?(buy-finalPrice):(finalPrice-buy))/buy*100;const rateText=`${rate>0?'+':''}${rate.toFixed(2)}%`;rateHtml=`<span class="rate-text">(${rateText})</span>`;}
+   currentCell=`<span class="${color}">${label}${finalPrice?` ${num(finalPrice)}`:''}${rateHtml}</span>`;
+  }else if(['ACTIVE','ERROR','CANCEL_PENDING','STOP_CANCEL_PENDING','STOP_SELL_PENDING'].includes(status)){
+   let priceClass='price-neutral';let rateText='';if(buy>0&&current>0){const rate=(isShort?(buy-current):(current-buy))/buy*100;priceClass=rate>0?'price-up':rate<0?'price-down':'price-neutral';rateText=`${rate>0?'+':''}${rate.toFixed(2)}%`;}
+   currentCell=current?`<span class="${priceClass}">${num(current)}<span class="rate-text">(${rateText})</span></span>`:'-';
+  }else if(status==='COMPLETED'){
+   const finalPrice=firstPositive(r.sell_execution_price,r.exit_execution_price,r.actual_sell_price,r.execution_price,r.sell_price,r.exit_price,r.avg_sell_price,r.completed_price);
+   let priceClass='price-neutral';let rateText='';
+   if(buy>0&&finalPrice>0){const rate=(isShort?(buy-finalPrice):(finalPrice-buy))/buy*100;priceClass=rate>0?'price-up':rate<0?'price-down':'price-neutral';rateText=`<span class="rate-text">(${rate>0?'+':''}${rate.toFixed(2)}%)</span>`;}
+   currentCell=finalPrice?`<span class="${priceClass}">${num(finalPrice)}${rateText}</span>`:'완료';
+  }
+  const tp=firstPositive(r.take_profit_price);const sl=firstPositive(r.stop_loss_price);const rateFor=price=>buy>0&&price>0?((isShort?(buy-price):(price-buy))/buy*100):null;const tpRate=rateFor(tp);const slRate=rateFor(sl);const priceWithRate=(price,rate)=>price?`<span class="target-price">${num(price)}</span>${rate===null?'':`<span class="target-rate">(${rate>0?'+':''}${rate.toFixed(2)}%)</span>`}`:'-';
+  const filledQty=Number(r.filled_qty||0);const remainingQty=Number(r.remaining_qty||0);
+  const finalPrice=firstPositive(r.sell_execution_price,r.exit_execution_price,r.actual_sell_price,r.execution_price,r.sell_price,r.exit_price,r.avg_sell_price,r.completed_price);
+  const pnlQty=status==='COMPLETED'?filledQty:remainingQty;
+  const pnlPrice=status==='COMPLETED'?finalPrice:current;
+  const pnl=(buy>0&&pnlPrice>0&&pnlQty>0)?(isShort?(buy-pnlPrice):(pnlPrice-buy))*pnlQty:null;
+  const pnlRate=(pnl!==null&&buy>0&&pnlQty>0)?(pnl/(buy*pnlQty))*100:null;
+  if(pnl!==null){visibleTotalPnl+=pnl;visibleTotalCost+=buy*pnlQty;}
+  const pnlClass=pnl===null?'price-neutral':pnl>0?'price-up':pnl<0?'price-down':'price-neutral';
+  // 완료 건에서 종료 사유 필드가 비어 있으면 손익 방향으로 손절/익절 표시를 보완합니다.
+  const resultKind=kind || (status==='COMPLETED'&&pnl!==null?(pnl>0?'take':pnl<0?'stop':''):'');
+  const displayKind=kind || (status==='COMPLETED'&&pnl!==null?(pnl>0?'take':pnl<0?'stop':''):'');
+  const statusLabel=displayKind==='cancel'?'취소':status==='COMPLETED'?(isShort?`대주매수완료`:`매도완료`):status;
+  const statusClass=displayKind==='cancel'?'CANCELLED':displayKind==='stop'?'price-down':displayKind==='take'?'price-up':status;
+  const pnlTag=resultKind==='stop'?' 손절':resultKind==='take'?' 익절':'';
+  const pnlCell=pnl===null?'-':`<span class="${pnlClass}">${pnl>0?'+':''}${Math.trunc(pnl).toLocaleString('ko-KR')}<span class="rate-text">(${pnlRate>0?'+':''}${pnlRate.toFixed(2)}%)</span>${pnlTag}</span>`;
+  return `<tr><td>${r.id}</td><td>${esc(r.account_id)}</td><td>${esc(String(r.strategy||'').trim())}</td><td class="left">${esc(r.stock_name)}</td><td>${isShort?'대주매도':'매수'}</td><td>${esc(isShort?loanDate:buyTime)}</td><td>${num(r.reserve_qty)}</td><td>${num(r.remaining_qty)}</td><td class="price">${buy?num(buy):'-'}</td><td>${num(filledQty)}</td><td class="price">${priceWithRate(tp,tpRate)}</td><td class="price">${currentCell}</td><td class="price">${priceWithRate(sl,slRate)}</td><td class="price">${pnlCell}</td><td class="status ${esc(statusClass)}">${esc(statusLabel)}</td><td>${['ACTIVE','ERROR'].includes(status)?`<button class="btn gray" onclick="cancelReservation(${r.id})">취소</button>`:'-'}</td></tr>`
+ }).join(''):'<tr><td colspan="16" class="empty">등록된 예약이 없습니다.</td></tr>';
+ const visibleRate=visibleTotalCost>0?visibleTotalPnl/visibleTotalCost*100:null;
+ const totalClass=visibleTotalPnl>0?'price-up':visibleTotalPnl<0?'price-down':'price-neutral';
+ $('visiblePnl').innerHTML=`<span class="pnl-label">총손익</span> <span class="${totalClass}">${visibleTotalPnl>0?'+':''}${Math.trunc(visibleTotalPnl).toLocaleString('ko-KR')}${visibleRate===null?'':` <span class="rate-text">(${visibleRate>0?'+':''}${visibleRate.toFixed(2)}%)</span>`}</span>`;
+}
+async function loadReservations(){
+ try{
+  const data=await request('/api/medo');reservationRows=data.reservations||[];
+  syncMedoSockets(reservationRows);
+  await loadReservationBuyPrices(reservationRows);
+  renderReservationRows();
+ }catch(e){msg(e.message,true)}
+}
+async function cancelReservation(id){if(!confirm(`${id}번 예약을 취소할까요?`))return;try{await request(`/api/medo/${id}/cancel`,{method:'POST'});await refreshPageData();msg(`${id}번 예약 취소 요청을 반영했습니다.`)}catch(e){msg(e.message,true)}}
+async function refreshPageData(){await Promise.all([loadReservations(),$('account').value?loadHoldings():Promise.resolve()])}
+refreshPageData();
+setInterval(loadReservations, 15000);
+</script>
+</body></html>

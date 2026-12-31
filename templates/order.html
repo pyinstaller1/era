@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17283f">
+<title>거래내역</title>
+<link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard.css">
+<style>
+:root{font-family:"Pretendard",-apple-system,BlinkMacSystemFont,"Malgun Gothic","맑은 고딕",Arial,sans-serif;color:#1e293b;background:#f3f6fa;font-size:14px;font-synthesis:none}
+*{box-sizing:border-box}
+body{margin:0;min-width:320px;background:#f3f6fa}
+.topbar{height:36px;background:#17283f;color:#fff;display:flex;align-items:center;justify-content:center;padding:0 max(16px,calc((100% - 1153px)/2));gap:12px}
+.topbar strong{font-size:18px;letter-spacing:-.3px}.topbar span{font-size:12px;color:#cbd5e1}
+.page{width:min(1185px,100%);margin:0 auto;padding:3px 16px 16px}
+.panel{width:calc(73.3333% + 33px);background:#fff;border:1px solid #dce3ec;border-radius:10px;overflow:hidden;margin:0 auto 5px;box-shadow:0 1px 2px rgba(15,23,42,.03)}
+.panel-head{padding:12px 15px;border-bottom:1px solid #e8edf3;font-weight:700;background:#fbfcfe;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.panel-body{padding:14px}
+.filters{display:grid;grid-template-columns:minmax(170px,1.1fr) minmax(145px,1fr) minmax(145px,1fr) auto;gap:10px;align-items:end}
+.field label{display:block;color:#64748b;font-size:12px;font-weight:600;margin:0 0 6px 1px}
+.date-input-wrap{position:relative;display:flex;align-items:center}.date-input-wrap .date-display{padding-right:42px;cursor:pointer}.date-input-wrap .calendar-btn{position:absolute;right:3px;top:3px;width:36px;min-height:36px;height:36px;padding:0;border:0;background:transparent;color:#64748b;display:grid;place-items:center;cursor:pointer}.date-input-wrap .date-picker-native{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;right:0;bottom:0}
+select,input,button{font:inherit;border:1px solid #cbd5e1;border-radius:7px;min-height:42px;padding:9px 11px;background:#fff;color:#1e293b;width:100%}
+select:focus,input:focus,button:focus-visible{outline:2px solid #93c5fd;outline-offset:1px}
+.search-btn{background:#1d4ed8;color:#fff;border-color:#1d4ed8;font-weight:700;min-width:88px;cursor:pointer}.search-btn:disabled{opacity:.55;cursor:wait}
+.periods{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;margin-top:3px}.periods button{width:auto;min-height:34px;padding:6px 13px;font-size:12px;background:#f8fafc;border-color:#dbe3ed;cursor:pointer}.periods button.active{background:#eaf1ff;border-color:#9bb9f5;color:#1d4ed8;font-weight:700}.account-link{display:inline-flex;align-items:center;justify-content:center;min-height:34px;margin-left:10px;padding:6px 12px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;text-decoration:none;font-size:12px;font-weight:650;white-space:nowrap}
+.status{font-size:12px;color:#64748b;margin:4px 1px 0;min-height:0}.status:empty{display:none}.status.error{color:#dc2626}.status.ok{color:#15803d}
+.summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:0;margin-left:auto;flex:1;min-width:0}
+.metric{height:34px;border:1px solid #e2e8f0;border-radius:7px;padding:4px 8px;min-width:0;background:#fff;display:flex;align-items:center;justify-content:space-between;gap:5px}
+.metric .label{font-size:12px;color:#64748b;margin:0;white-space:nowrap}.metric .value{font-size:14px;font-weight:750;letter-spacing:-.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;text-align:right}.metric .hint{display:none}
+.positive{color:#dc2626!important}.negative{color:#2563eb!important}.pnl-rate{font-size:10px;font-weight:500}
+.count{font-size:12px;color:#64748b;font-weight:500}
+.table-wrap{overflow:auto;max-height:calc(100vh - 340px);min-height:150px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:12px;table-layout:auto}th,td{padding:5px 6px;border-bottom:1px solid #edf1f5;text-align:right;font-variant-numeric:tabular-nums}th:first-child,td:first-child{width:80px;min-width:80px;max-width:80px;padding-left:5px;padding-right:5px}th:first-child{text-align:left}td:first-child .manage-side-badge{padding-left:5px;padding-right:5px}th{position:sticky;top:0;background:#f8fafc;color:#64748b;font-weight:650;z-index:1;text-align:center}td.left{text-align:left}
+.th-filter,.th-sort{display:inline-flex;align-items:center;justify-content:center;gap:4px;border:0;background:transparent;color:inherit;padding:2px 0;min-height:0;width:auto;border-radius:0;font:inherit;font-weight:inherit;cursor:pointer;white-space:nowrap}
+.th-filter::after{content:"▾";font-size:10px}.th-sort::after{content:attr(data-arrow);font-size:10px;color:#2563eb}
+.order-filter-menu{position:fixed;z-index:9999;display:none;min-width:150px;max-width:240px;max-height:260px;overflow:auto;padding:6px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.16);text-align:left;color:#1e293b}
+.order-filter-menu label{display:flex;align-items:center;gap:8px;padding:7px 8px;cursor:pointer;font-weight:500;white-space:nowrap}
+.order-filter-menu label+label{border-top:1px solid #f1f5f9}
+.order-filter-menu input{width:15px;height:15px;min-height:15px;margin:0;padding:0;accent-color:#2563eb;flex:0 0 auto}
+.order-filter-menu .filter-all{font-weight:700;border-bottom:1px solid #e2e8f0;margin-bottom:3px}
+tbody tr:hover{background:#f8fbff}.stock{font-weight:700}.sub{display:block;font-size:10px;color:#94a3b8;margin-top:3px}.manage-side-badge{display:inline-block;min-width:30px;padding:3px 6px;border-radius:3px;color:#fff;font-size:10px;font-weight:700;text-align:center;white-space:nowrap}.manage-side-badge.buy{background:#dc2626}.manage-side-badge.sell{background:#2563eb}
+.year-row td{padding:8px 10px!important;text-align:left!important;font-size:16px;font-weight:800;color:#334155;background:#f1f5f9;border-bottom:1px solid #dbe3ed}
+.empty{text-align:center!important;color:#94a3b8;padding:38px 10px!important}
+.mobile-list{display:none}.year-divider{font-size:16px;font-weight:800;color:#334155;background:#f1f5f9;padding:8px 10px;border-radius:7px;margin:2px 0 7px}
+.trade-card{border:1px solid #e5eaf1;border-radius:9px;padding:8px;margin-bottom:8px;background:#fff}.trade-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.trade-name{font-weight:750;font-size:14px}.trade-date{font-size:11px;color:#94a3b8;margin-top:4px}.trade-side{display:inline-block;min-width:30px;padding:3px 6px;border-radius:3px;color:#fff;font-size:10px;font-weight:700;text-align:center;white-space:nowrap}.trade-side.buy{background:#dc2626}.trade-side.sell{background:#2563eb}.trade-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px;padding-top:7px;border-top:1px solid #f0f2f5}.trade-item .k{font-size:11px;color:#94a3b8;margin-bottom:3px}.trade-item .v{font-weight:650;font-variant-numeric:tabular-nums}
+.trade-value.buy,.trade-item .v.buy{color:#dc2626}
+.trade-value.sell,.trade-item .v.sell{color:#2563eb}
+@media(max-width:720px){.panel{width:100%}.topbar{height:33px;padding:0 14px}.page{padding:3px 10px 16px}.panel{border-radius:9px}.panel-body{padding:12px}.filters{grid-template-columns:1fr 1fr;gap:3px}.field.account{grid-column:1/-1}.search-btn{grid-column:1/-1}.periods{display:flex;flex-wrap:wrap;gap:3px}.periods button{width:auto;padding:6px 10px}.account-link{margin-left:9px;padding:6px 10px}.summary{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-left:0;flex-basis:100%}.metric{height:34px;padding:4px 6px;gap:4px}.metric .label{font-size:10px}.metric .value{font-size:13px}.table-wrap{display:none}.mobile-list{display:block;padding:10px}.panel-head{padding:11px 12px}.count{font-size:11px}}
+@media(max-width:380px){.metric{padding:6px 5px;gap:3px}.metric .label{font-size:9px}.metric .value{font-size:11px}}@media(max-width:360px){.trade-grid{gap:8px}}
+
+.short-sale-label{color:#2563eb!important;font-weight:600}
+</style>
+</head>
+<body>
+<header class="topbar"><strong>거래 내역</strong></header>
+<main class="page">
+  <section class="panel">
+    <div class="panel-body">
+      <div class="filters">
+        <div class="field account"><label for="accountSelect">계좌</label><select id="accountSelect">
+          {% for account in accounts %}<option value="{{ account.account_id }}">{{ account.account_name }} · {{ account.account_number }}</option>{% endfor %}
+        </select></div>
+        <div class="field"><label for="startDate">조회 시작일</label><div class="date-input-wrap"><input id="startDateDisplay" class="date-display" type="text" value="" readonly aria-label="조회 시작일"><button class="calendar-btn" type="button" data-picker="startDate" aria-label="조회 시작일 달력 열기">▦</button><input id="startDate" class="date-picker-native" type="date" value="{{ start_date }}" tabindex="-1" aria-hidden="true"></div></div>
+        <div class="field"><label for="endDate">조회 종료일</label><div class="date-input-wrap"><input id="endDateDisplay" class="date-display" type="text" value="" readonly aria-label="조회 종료일"><button class="calendar-btn" type="button" data-picker="endDate" aria-label="조회 종료일 달력 열기">▦</button><input id="endDate" class="date-picker-native" type="date" value="{{ end_date }}" tabindex="-1" aria-hidden="true"></div></div>
+        <button id="searchBtn" class="search-btn" type="button">검색</button>
+      </div>
+      <div class="periods" aria-label="조회 기간 선택">
+        <button type="button" data-period="today">당일</button>
+        <button type="button" data-period="month">한달</button>
+        <button type="button" data-period="year">1년</button>
+        <button type="button" data-period="5year" class="active">5년</button>
+        <a class="account-link" href="/account">💳 계좌</a>
+        <div class="summary">
+          <div class="metric"><div class="label">실현손익</div><div id="profitAmount" class="value">-</div></div>
+          <div class="metric"><div class="label">실현수익률</div><div id="profitRate" class="value">-</div></div>
+          <div class="metric"><div class="label">체결 건수</div><div id="orderCount" class="value">0건</div></div>
+        </div>
+      </div>
+      <div id="status" class="status" role="status">계좌와 조회 기간을 선택한 후 검색하세요.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="table-wrap"><table>
+      <thead><tr><th class="left"><button type="button" class="th-filter" data-filter="side">구분</button></th><th class="left">매수일시</th><th class="left">체결일시</th><th class="left"><button type="button" class="th-sort" data-sort="holdingPeriod" data-arrow="">기간</button></th><th class="left"><button type="button" class="th-filter" data-filter="name">종목</button></th><th>매수단가</th><th>체결단가</th><th>체결수량</th><th><button type="button" class="th-sort" data-sort="amount" data-arrow="">총금액</button></th><th><button type="button" class="th-sort" data-sort="realizedProfit" data-arrow="">손익</button></th><th class="left"><button type="button" class="th-filter" data-filter="strategy">전략</button></th></tr></thead>
+      <tbody id="orderTable"><tr><td colspan="11" class="empty">검색 조건을 선택하고 검색하세요.</td></tr></tbody>
+    </table></div>
+    <div id="mobileOrders" class="mobile-list"><div class="empty">검색 조건을 선택하고 검색하세요.</div></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const number = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
+const fmt = value => number(value).toLocaleString('ko-KR');
+const money = value => `${fmt(value)}원`;
+const dateText = value => { const s=String(value??''); if(/^\d{8}$/.test(s)) return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`; return s.slice(0,10); };
+const timeText = value => { const s=String(value??'').replace(/\D/g,''); return s.length>=4 ? `${s.slice(0,2)}:${s.slice(2,4)}` : ''; };
+const safe = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function setStatus(message, type=''){ $('status').textContent=message; $('status').className=`status ${type}`; }
+function setMetric(id,value){const el=$(id);el.textContent=value;el.classList.remove('positive','negative');const n=Number(String(value).replace(/[원,%+,]/g,''));if(Number.isFinite(n)&&n>0)el.classList.add('positive');else if(Number.isFinite(n)&&n<0)el.classList.add('negative');}
+function renderProfit(profit, count){
+  profit = profit && typeof profit==='object' ? profit : {};
+  const amountKeys=['realized_profit','total_profit','profit_amount','profit','손익금액','실현손익'];
+  const rateKeys=['realized_rate','profit_rate','return_rate','total_profit_rate','수익률','실현수익률'];
+  const find=(keys)=>{for(const k of keys) if(profit[k]!==undefined&&profit[k]!==null) return profit[k];return null;};
+  const amount=find(amountKeys), rate=find(rateKeys);
+  setMetric('profitAmount',amount===null?'계산 정보 없음':money(amount));
+  setMetric('profitRate',rate===null?'0.00%':`${number(rate).toFixed(2)}%`);
+  $('orderCount').textContent=`${count.toLocaleString('ko-KR')}건`;
+}
+function normalizeOrderSide(order){
+ const raw=String(order.side_name||order.sll_buy_dvsn_cd_name||order.order_type_name||
+   (String(order.side)==='01'?'매도':String(order.side)==='02'?'매수':'')).trim();
+ // 계좌 페이지와 동일하게 대주 신규/상환 정정 명칭을 통일한다.
+ if (/대주매도정정|유대신규정정|대주\s*신규\s*정정/.test(raw)) return '대주매도정정';
+ if (/대주매수정정|유대상환정정|대주\s*상환\s*정정/.test(raw)) return '대주매수정정';
+ if (/대주\s*(매도|신규)|유대신규/.test(raw)) return '대주매도';
+ if (/대주\s*(매수|상환)|유대상환/.test(raw)) return '대주매수';
+ if (raw.includes('대주')) return raw.replace(/\*+$/,'');
+ if (raw.includes('매도')) return '매도';
+ if (raw.includes('매수')) return '매수';
+ return raw.replace(/\*+$/,'');
+}
+function orderValues(o){
+ const side=normalizeOrderSide(o);
+ const date=dateText(o.order_date||o.ord_dt); const time=timeText(o.execution_time||o.order_time);
+ const year=date.slice(0,4); const monthDay=date.length>=10?date.slice(5,10):date;
+ const d=new Date(`${date}T00:00:00`); const weekday=Number.isNaN(d.getTime())?'': ['일','월','화','수','목','금','토'][d.getDay()];
+ const stockName=o.stock_name||o.prdt_name||'';
+ const isShortSale=/^대주/.test(side);
+ const buyDateRaw=String(o.buy_datetime||'').trim();
+ const buyDateLabel=buyDateRaw ? buyDateRaw.split(',').map(x=>{const z=x.trim().replace('T',' ');const m=z.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/);if(!m)return z;const dt=new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00`);const wd=['일','월','화','수','목','금','토'][dt.getDay()];return `${m[2]}-${m[3]}(${wd}) ${m[4]}`;}).join(', ') : '';
+ return {side,date,time,year,buyDateLabel,holdingPeriod:String(o.holding_period||''),strategy:String(o.strategy||''),dateLabel:`${monthDay}${weekday?`(${weekday})`:''} ${time}`.trim(),name:stockName,isShortSale,price:number(o.execution_price),buyPrice:o.buy_price===undefined||o.buy_price===null?null:number(o.buy_price),qty:number(o.execution_quantity),amount:number(o.execution_amount)||number(o.execution_price)*number(o.execution_quantity),realizedProfit:o.realized_profit===undefined||o.realized_profit===null?null:number(o.realized_profit),realizedRate:o.realized_rate===undefined||o.realized_rate===null?null:number(o.realized_rate)};
+}
+let allOrderValues=[];
+const orderFilters={side:new Set(),name:new Set(),strategy:new Set()};
+let orderSort={key:null,direction:1};
+let openOrderFilter=null;
+const filterValue={side:v=>v.side,name:v=>v.name,strategy:v=>v.strategy||'(없음)'};
+function filteredSortedOrders(){
+ let rows=allOrderValues.filter(v=>Object.keys(orderFilters).every(key=>{
+  const selected=orderFilters[key],value=filterValue[key](v);
+  return selected.size===0||selected.has(value);
+ }));
+ if(orderSort.key){
+  const key=orderSort.key,dir=orderSort.direction;
+  rows.sort((a,b)=>{
+   let av=a[key],bv=b[key];
+   const isBlank=value=>value===null||value===undefined||String(value).trim()==='';
+   // 빈 값은 정렬 방향과 관계없이 항상 마지막에 배치
+   const aBlank=isBlank(av),bBlank=isBlank(bv);
+   if(aBlank!==bBlank)return aBlank?1:-1;
+   let comparison=0;
+   if(!aBlank){
+    if(key==='holdingPeriod'){av=number(String(av).replace(/[^\d.-]/g,''));bv=number(String(bv).replace(/[^\d.-]/g,''));}
+    else {av=number(av);bv=number(bv);}
+    comparison=(av-bv)*dir;
+   }
+   // 정렬값이 같거나 둘 다 빈 값이면 체결일시 내림차순으로 정렬
+   if(comparison!==0)return comparison;
+   return `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`);
+  });
+ }else rows.sort((a,b)=>`${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
+ return rows;
+}
+function renderOrderFilterMenus(){
+ document.querySelectorAll('.order-filter-menu').forEach(el=>el.remove());
+ document.querySelectorAll('[data-filter]').forEach(button=>{
+  const key=button.dataset.filter;
+  const values=[...new Set(allOrderValues.map(v=>filterValue[key](v)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+  const menu=document.createElement('div');menu.className='order-filter-menu';menu.style.display=openOrderFilter===key?'block':'none';
+  menu.addEventListener('click',e=>e.stopPropagation());
+  const selected=orderFilters[key];
+  const all=document.createElement('label');all.className='filter-all';
+  const master=document.createElement('input');master.type='checkbox';
+  master.checked=selected.size===0;
+  master.indeterminate=selected.size>0&&selected.size<values.length;
+  const allText=document.createElement('span');allText.textContent=master.checked?'전체 해제':'전체 선택';
+  master.addEventListener('change',()=>{
+   if(master.checked){orderFilters[key].clear();}
+   else {orderFilters[key]=new Set(['__NONE__']);}
+   renderOrderFilterMenus();renderOrderRows();
+  });
+  all.append(master,allText);menu.append(all);
+  values.forEach(value=>{
+   const label=document.createElement('label'),cb=document.createElement('input');
+   cb.type='checkbox';cb.checked=selected.size===0||selected.has(value);
+   cb.addEventListener('change',()=>{
+    const checked=[...menu.querySelectorAll('label:not(.filter-all) input:checked')].map(x=>x.dataset.value);
+    orderFilters[key]=checked.length===values.length?new Set():new Set(checked);
+    if(!checked.length)orderFilters[key]=new Set(['__NONE__']);
+    renderOrderFilterMenus();renderOrderRows();
+   });
+   cb.dataset.value=value;label.append(cb,document.createTextNode(value));menu.append(label);
+  });
+  document.body.append(menu);
+  const place=()=>{
+   const r=button.getBoundingClientRect();menu.style.left=`${Math.max(8,Math.min(r.left,window.innerWidth-250))}px`;
+   menu.style.top=`${Math.min(r.bottom+4,window.innerHeight-menu.offsetHeight-8)}px`;
+  };
+  place();menu.dataset.filterMenu=key;
+  button.onclick=e=>{e.stopPropagation();openOrderFilter=openOrderFilter===key?null:key;renderOrderFilterMenus();};
+ });
+}
+function renderOrderRows(){
+ const values=filteredSortedOrders();
+ if(!values.length){
+  $('orderTable').innerHTML='<tr><td colspan="11" class="empty">조건에 맞는 체결내역이 없습니다.</td></tr>';
+  $('mobileOrders').innerHTML='<div class="empty">조건에 맞는 체결내역이 없습니다.</div>';return;
+ }
+ let desktop='',mobile='';
+ values.forEach(v=>{
+   const sideClass=/매수/.test(v.side)?'buy':'sell';
+   const isClosing=/^(매도|대주매수)/.test(v.side);
+   const tradeColor = !isClosing || v.buyPrice===null ? '' :
+     ((v.isShortSale ? v.buyPrice-v.price : v.price-v.buyPrice)>0 ? 'positive' :
+      (v.isShortSale ? v.buyPrice-v.price : v.price-v.buyPrice)<0 ? 'negative' : '');
+   const realizedRate = v.realizedRate===null ? '' : `(${v.realizedRate>0?'+':''}${number(v.realizedRate).toFixed(2)}%)`;
+   const realizedText = v.realizedProfit===null ? '-' : `${fmt(v.realizedProfit)}${realizedRate ? ` <small class="pnl-rate">${realizedRate}</small>` : ''}`;
+   const pnlClass = v.realizedProfit===null ? '' : (v.realizedProfit>0?'positive':v.realizedProfit<0?'negative':'');
+   desktop+=`<tr><td class="left"><span class="manage-side-badge ${sideClass}">${safe(v.side)}</span></td><td class="left">${safe(v.buyDateLabel)}</td><td class="left">${safe(v.dateLabel)}</td><td class="left">${safe(v.holdingPeriod)}</td><td class="left"><span class="stock">${safe(v.name)}${v.isShortSale?'<span class="short-sale-label">(공매도)</span>':''}</span></td><td class="trade-value">${v.buyPrice===null?'-':fmt(v.buyPrice)}</td><td class="trade-value ${tradeColor}">${fmt(v.price)}</td><td class="trade-value ${tradeColor}">${fmt(v.qty)}</td><td class="trade-value ${tradeColor}">${fmt(v.amount)}</td><td class="${pnlClass}">${realizedText}</td><td class="left">${safe(v.strategy)}</td></tr>`;
+   mobile+=`<article class="trade-card"><div class="trade-top"><div><div class="trade-name">${safe(v.name)}${v.isShortSale?'<span class="short-sale-label">(공매도)</span>':''}</div><div class="trade-date">매수 ${safe(v.buyDateLabel||'-')} · 체결 ${safe(v.dateLabel)} · 기간 ${safe(v.holdingPeriod||'-')}</div></div><span class="manage-side-badge trade-side ${sideClass}">${safe(v.side)}</span></div><div class="trade-grid"><div class="trade-item"><div class="k">매수단가</div><div class="v">${v.buyPrice===null?'-':`${fmt(v.buyPrice)}원`}</div><div class="k">체결단가</div><div class="v ${tradeColor}">${fmt(v.price)}원</div></div><div class="trade-item"><div class="k">체결수량</div><div class="v ${tradeColor}">${fmt(v.qty)}주</div></div><div class="trade-item"><div class="k">총금액</div><div class="v ${tradeColor}">${fmt(v.amount)}원</div></div><div class="trade-item"><div class="k">손익</div><div class="v ${pnlClass}">${realizedText}</div><div class="k">전략</div><div class="v">${safe(v.strategy)}</div></div></div></article>`;
+ });
+ $('orderTable').innerHTML=desktop;$('mobileOrders').innerHTML=mobile;
+}
+function renderOrders(orders){
+ const rows=Array.isArray(orders)?orders:[];
+ allOrderValues=rows.map(orderValues);
+ Object.keys(orderFilters).forEach(k=>orderFilters[k].clear());
+ orderSort={key:null,direction:1};openOrderFilter=null;
+ document.querySelectorAll('[data-sort]').forEach(b=>b.dataset.arrow='');
+ renderOrderFilterMenus();renderOrderRows();
+}
+document.addEventListener('click',()=>{openOrderFilter=null;document.querySelectorAll('.order-filter-menu').forEach(m=>m.style.display='none');});
+document.querySelectorAll('[data-sort]').forEach(button=>button.addEventListener('click',()=>{
+ const key=button.dataset.sort;
+ if(orderSort.key===key)orderSort.direction*=-1;else orderSort={key,direction:1};
+ document.querySelectorAll('[data-sort]').forEach(b=>b.dataset.arrow=b===button?(orderSort.direction===1?'▲':'▼'):'');
+ renderOrderRows();
+}));
+async function searchOrders(){
+ const accountId=$('accountSelect').value,start=$('startDate').value,end=$('endDate').value;
+ if(!accountId){setStatus('계좌를 선택하세요.','error');return;}
+ if(!start||!end){setStatus('조회 시작일과 종료일을 입력하세요.','error');return;}
+ if(start>end){setStatus('시작일은 종료일보다 늦을 수 없습니다.','error');return;}
+ const btn=$('searchBtn');btn.disabled=true;btn.textContent='조회 중';setStatus('최신 체결내역을 확인하고 누적 내역을 불러오는 중입니다.');
+ try{
+  const params=new URLSearchParams({account_id:accountId,start_date:start,end_date:end});
+  const response=await fetch(`/api/order?${params.toString()}`,{method:'GET',headers:{'Accept':'application/json'}});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.detail||data.error||'체결내역 조회에 실패했습니다.');
+  const orders=data.orders||[];renderOrders(orders);renderProfit(data.profit,orders.length);
+  setStatus('');
+ }catch(error){setStatus(error.message||'조회 중 오류가 발생했습니다.','error');}
+ finally{btn.disabled=false;btn.textContent='검색';}
+}
+function localDate(d){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
+function dateDisplay(value){if(!value)return '';const d=new Date(`${value}T00:00:00`);if(Number.isNaN(d.getTime()))return '';const y=d.getFullYear(),md=`${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;return `${y}-${md}(${['일','월','화','수','목','금','토'][d.getDay()]})`;}
+function updateDateDisplays(){$('startDateDisplay').value=dateDisplay($('startDate').value);$('endDateDisplay').value=dateDisplay($('endDate').value);}
+function openDatePicker(id){const input=$(id);if(input.showPicker)input.showPicker();else input.click();}
+document.querySelectorAll('[data-picker]').forEach(btn=>btn.addEventListener('click',()=>openDatePicker(btn.dataset.picker)));
+$('startDateDisplay').addEventListener('click',()=>openDatePicker('startDate'));
+$('endDateDisplay').addEventListener('click',()=>openDatePicker('endDate'));
+document.querySelectorAll('[data-period]').forEach(btn=>btn.addEventListener('click',()=>{
+ const end=new Date();const start=new Date(end);const p=btn.dataset.period;
+ if(p==='month')start.setMonth(start.getMonth()-1);else if(p==='year')start.setFullYear(start.getFullYear()-1);else if(p==='5year')start.setFullYear(start.getFullYear()-5);
+ $('startDate').value=localDate(start);$('endDate').value=localDate(end);updateDateDisplays();
+ document.querySelectorAll('[data-period]').forEach(b=>b.classList.toggle('active',b===btn));
+}));
+$('searchBtn').addEventListener('click',searchOrders);
+const orderAccountParams = new URLSearchParams(window.location.search);
+const requestedOrderAccountId = orderAccountParams.get('account_id');
+const rememberedOrderAccountId = localStorage.getItem('selected_account_id');
+const availableOrderAccountIds = [...$('accountSelect').options].map(option => option.value);
+const initialOrderAccountId = [requestedOrderAccountId, rememberedOrderAccountId].find(id => id && availableOrderAccountIds.includes(id));
+if (initialOrderAccountId) $('accountSelect').value = initialOrderAccountId;
+// URL·저장값이 없거나 유효하지 않으면 콤보의 첫 번째 계좌를 사용한다.
+if ($('accountSelect').value) localStorage.setItem('selected_account_id', $('accountSelect').value);
+// 다른 페이지로 이동할 때 현재 선택 계좌를 전달한다.
+function updateAccountPageLink() {
+  const link = document.querySelector('.account-link');
+  if (!link) return;
+  const url = new URL('/account', window.location.origin);
+  if ($('accountSelect').value) url.searchParams.set('account_id', $('accountSelect').value);
+  link.href = url.pathname + url.search;
+}
+updateAccountPageLink();
+$('accountSelect').addEventListener('change',()=>{if($('accountSelect').value)localStorage.setItem('selected_account_id',$('accountSelect').value);updateAccountPageLink();searchOrders();});
+$('startDate').addEventListener('change',()=>{updateDateDisplays();document.querySelectorAll('[data-period]').forEach(b=>b.classList.remove('active'));});
+$('endDate').addEventListener('change',()=>{updateDateDisplays();document.querySelectorAll('[data-period]').forEach(b=>b.classList.remove('active'));});
+updateDateDisplays();
+
+// 페이지 최초 진입 시 기본 조회 기간(5년)으로 자동 검색
+searchOrders();
+</script>
+</body>
+</html>

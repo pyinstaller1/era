@@ -68,7 +68,11 @@ button{
     cursor:pointer;
     font-size:13px;
     user-select:none;
+    cursor:grab;
 }
+
+.sql-tab.dragging{opacity:.45; cursor:grabbing;}
+.sql-tab.drag-over{border-color:#2563eb; background:#eaf2ff;}
 
 .sql-tab.active{
     background:#fff;
@@ -246,7 +250,11 @@ th.rowno{
 td.rowno{
     cursor:pointer;
     user-select:none;
+    cursor:grab;
 }
+
+.sql-tab.dragging{opacity:.45; cursor:grabbing;}
+.sql-tab.drag-over{border-color:#2563eb; background:#eaf2ff;}
 
 tr.row-selected td{
     background:#dbeafe !important;
@@ -297,7 +305,11 @@ th.rowno.all-selected{
 body.resizing{
     cursor:ns-resize;
     user-select:none;
+    cursor:grab;
 }
+
+.sql-tab.dragging{opacity:.45; cursor:grabbing;}
+.sql-tab.drag-over{border-color:#2563eb; background:#eaf2ff;}
 
 .tool-input{
     height:30px;
@@ -380,8 +392,11 @@ let tabs = [];
 let activeTabId = null;
 let nextTabId = 1;
 let editorView = null;
+let editorTabId = null;
 let schemaTables = {};
 let schemaLoaded = false;
+let draggedTabId = null;
+let suppressTabClickUntil = 0;
 
 const SQL_KEYWORDS = [
     "SELECT","FROM","WHERE","AND","OR","NOT","IN","BETWEEN","LIKE","ILIKE",
@@ -538,9 +553,16 @@ function renderTabs(){
     tabs.forEach(tab => {
         html += `
             <div class="sql-tab ${tab.id === activeTabId ? "active" : ""}"
-                 onclick="switchTab(${tab.id})">
+                 draggable="true"
+                 data-tab-id="${tab.id}"
+                 onclick="switchTab(${tab.id})"
+                 ondragstart="onTabDragStart(event, ${tab.id})"
+                 ondragover="onTabDragOver(event)"
+                 ondrop="onTabDrop(event, ${tab.id})"
+                 ondragend="onTabDragEnd(event)">
                 <span>${escapeHtml(tab.name)}</span>
                 <span class="tab-close"
+                      draggable="false"
                       onclick="closeTab(event, ${tab.id})">×</span>
             </div>`;
     });
@@ -555,9 +577,15 @@ function renderWorkspace(){
     if(!tab) return;
 
     if(editorView){
-        tab.sql = editorView.state.doc.toString();
+        // 현재 편집기의 SQL은 편집기가 연결된 이전 탭에 저장합니다.
+        // 새 탭을 선택한 뒤 새 탭에 이전 쿼리가 덮어써지는 문제를 방지합니다.
+        const previousTab = tabs.find(t => t.id === editorTabId);
+        if(previousTab){
+            previousTab.sql = editorView.state.doc.toString();
+        }
         editorView.destroy();
         editorView = null;
+        editorTabId = null;
     }
 
     const workspace = document.getElementById("workspace");
@@ -615,20 +643,65 @@ function renderWorkspace(){
         }),
         parent: document.getElementById("editorHost")
     });
+    editorTabId = tab.id;
 
     renderResult();
     bindResize();
 }
 
+function onTabDragStart(event, id){
+    draggedTabId = id;
+    suppressTabClickUntil = Date.now() + 500;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", String(id));
+    event.currentTarget.classList.add("dragging");
+}
+
+function onTabDragOver(event){
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const tabEl = event.target.closest(".sql-tab");
+    if(tabEl) tabEl.classList.add("drag-over");
+}
+
+function onTabDrop(event, targetId){
+    event.preventDefault();
+    const sourceId = draggedTabId ?? Number(event.dataTransfer.getData("text/plain"));
+    if(!sourceId || sourceId === targetId) return;
+
+    // 현재 편집기 내용을 기존 탭에 먼저 저장한 뒤 탭 배열의 순서만 변경합니다.
+    saveTabs();
+    const fromIndex = tabs.findIndex(t => t.id === sourceId);
+    const toIndex = tabs.findIndex(t => t.id === targetId);
+    if(fromIndex < 0 || toIndex < 0) return;
+
+    const [movedTab] = tabs.splice(fromIndex, 1);
+    tabs.splice(toIndex, 0, movedTab);
+    saveTabs();
+    renderTabs();
+    suppressTabClickUntil = Date.now() + 500;
+}
+
+function onTabDragEnd(event){
+    draggedTabId = null;
+    document.querySelectorAll(".sql-tab.dragging, .sql-tab.drag-over").forEach(el => {
+        el.classList.remove("dragging", "drag-over");
+    });
+    suppressTabClickUntil = Date.now() + 500;
+}
+
 function addTab(){
+    // 기존 탭의 편집 내용을 먼저 저장한 뒤 새 탭을 생성합니다.
+    saveTabs();
     const tab = createTab("SQL " + nextTabId);
     tabs.push(tab);
     activeTabId = tab.id;
-    saveTabs();
     renderAll();
+    saveTabs();
 }
 
 function switchTab(id){
+    if(Date.now() < suppressTabClickUntil) return;
     if(activeTabId === id) return;
     saveTabs();
     activeTabId = id;
@@ -1168,6 +1241,10 @@ function escapeAttribute(value){
 }
 
 window.addTab = addTab;
+window.onTabDragStart = onTabDragStart;
+window.onTabDragOver = onTabDragOver;
+window.onTabDrop = onTabDrop;
+window.onTabDragEnd = onTabDragEnd;
 window.switchTab = switchTab;
 window.closeTab = closeTab;
 window.runSql = runSql;

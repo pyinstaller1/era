@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+  <title>대주가능 종목 탐색</title>
+  <style>
+    * { box-sizing: border-box; font-family: Pretendard, Arial, "Malgun Gothic", sans-serif; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #f5f7fa;
+      color: #222;
+      font-family: Pretendard, Arial, "Malgun Gothic", sans-serif;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    .toolbar, .table-wrap {
+      background: #fff;
+      border: 1px solid #e1e5eb;
+      border-radius: 8px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 66.6667%;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+    button {
+      padding: 10px 20px;
+      border: 0;
+      border-radius: 5px;
+      background: #1769aa;
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled { background: #9aa7b3; cursor: wait; }
+    .status {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px 22px;
+      padding: 2px 0;
+      border: 0;
+      background: transparent;
+      color: #334155;
+      font-size: 17px;
+      font-weight: 600;
+      line-height: 1.6;
+      font-variant-numeric: tabular-nums;
+    }
+    .status-item { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+    .status-label { color: #64748b; font-size: 14px; font-weight: 500; }
+    .status-value { color: #1d4ed8; font-weight: 750; letter-spacing: -0.2px; }
+    .status-item.count .status-value { color: #2563eb; }
+    .status-item.found .status-value { color: #059669; }
+    .status-item.eta .status-value { color: #d97706; }
+    .status.error { color: #c62828; }
+    .status.warning { color: #a16207; }
+    .table-area { width: 66.6667%; }
+    .one-search-btn {
+      flex: 0 0 auto;
+      padding: 9px 15px;
+      background: #2563eb;
+      font-size: 13px;
+      white-space: nowrap;
+      transition: background-color .15s ease, transform .15s ease;
+    }
+    .one-search-btn:hover { background: #1d4ed8; }
+    .one-search-btn:active { transform: translateY(1px); }
+    .table-wrap {
+      width: 100%;
+      max-height: 520px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    .lookup-dialog {
+      width: min(400px, calc(100vw - 32px));
+      border: 1px solid #dbe2ea;
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 18px 55px rgba(15, 23, 42, .22);
+    }
+    .lookup-dialog::backdrop { background: rgba(15, 23, 42, .42); }
+    .lookup-title { margin: 0 0 7px; font-size: 18px; color: #172554; }
+    .lookup-desc { margin: 0 0 16px; color: #64748b; font-size: 13px; }
+    .lookup-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: none;
+      width: auto !important;
+      box-sizing: border-box;
+      height: 42px; padding: 0 12px;
+      border: 1px solid #cbd5e1; border-radius: 7px;
+      font-size: 15px; outline: none;
+    }
+    .lookup-input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+    .lookup-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 0;
+      flex: 0 0 auto;
+    }
+    .lookup-form-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+    }
+    .lookup-form-row button {
+      height: 42px;
+      padding: 0 18px;
+      white-space: nowrap;
+    }
+    .lookup-cancel { background: #e2e8f0; color: #334155; }
+    .lookup-result { margin-top: 16px; padding: 12px; border-radius: 8px; background: #f1f5f9; font-size: 14px; line-height: 1.7; }
+    .lookup-result:empty { display: none; }
+    .lookup-result .ok { color: #047857; font-weight: 700; }
+    .lookup-result .bad { color: #b91c1c; font-weight: 700; }
+    table { width: 100%; min-width: 650px; border-collapse: collapse; }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #edf0f3;
+      text-align: right;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    th { position: sticky; top: 0; background: #f0f3f7; color: #444; }
+    th:nth-child(1), td:nth-child(1) { text-align: center; }
+    th:nth-child(2), td:nth-child(2),
+    th:nth-child(3), td:nth-child(3) { text-align: left; }
+    tbody tr:hover { background: #f8fbff; }
+    .empty { padding: 35px; color: #777; text-align: center; }
+    .num { font-variant-numeric: tabular-nums; }
+    @media (max-width: 760px) {
+      body { padding: 12px; }
+      .toolbar { width: 100%; align-items: center; flex-direction: row; gap: 8px; padding: 10px; }
+      .status { gap: 5px 10px; font-size: 14px; }
+      .status-item { white-space: normal; }
+      .one-search-btn { padding: 9px 10px; font-size: 12px; }
+      .table-area { width: 100%; }
+      .table-wrap { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="toolbar">
+    <button id="searchBtn" type="button">조회 시작</button>
+    <span id="status" class="status" role="status" aria-live="polite">조회 준비</span>
+    <button id="oneSearchBtn" class="one-search-btn" type="button">🔍 1종목 조회</button>
+  </div>
+
+  <div class="table-area">
+    <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>순번</th>
+          <th>종목코드</th>
+          <th>종목명</th>
+          <th>시장</th>
+          <th>대주 가능수량</th>
+          <th>한도수량</th>
+          <th>사용수량</th>
+        </tr>
+      </thead>
+      <tbody id="stockBody">
+        <tr><td class="empty" colspan="7">조회 결과가 없습니다.</td></tr>
+      </tbody>
+    </table>
+    </div>
+  </div>
+</div>
+
+<dialog id="lookupDialog" class="lookup-dialog">
+  <h2 class="lookup-title">대주가능 1종목 조회</h2>
+  <p class="lookup-desc">종목명 또는 종목코드를 입력하세요.</p>
+  <div class="lookup-form-row">
+    <input id="lookupName" class="lookup-input" type="text" maxlength="40"
+           placeholder="예: 삼성전자 또는 005930" autocomplete="off">
+    <div class="lookup-actions">
+      <button id="lookupCancel" class="lookup-cancel" type="button">닫기</button>
+      <button id="lookupSubmit" type="button">조회</button>
+    </div>
+  </div>
+  <div id="lookupResult" class="lookup-result" aria-live="polite"></div>
+</dialog>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const number = (value) => Number(value || 0).toLocaleString('ko-KR');
+  let stream = null;
+  let foundCount = 0;
+
+  function setStatus(message, className = '') {
+    $('status').className = `status ${className}`;
+    $('status').textContent = message;
+  }
+
+  function setProgress(message) {
+    const status = $('status');
+    status.className = 'status';
+    status.replaceChildren();
+
+    const items = [
+      ['count', '조회 종목', `${number(message.completed)}/${number(message.total)} (${Number(message.percent || 0).toFixed(1)}%)`],
+      ['found', '대주가능', `${number(message.found)}개`],
+      ['eta', '잔여시간', `${number(message.remaining_minutes)}분`],
+    ];
+
+    items.forEach(([kind, label, value]) => {
+      const item = document.createElement('span');
+      item.className = `status-item ${kind}`;
+      const labelNode = document.createElement('span');
+      labelNode.className = 'status-label';
+      labelNode.textContent = label;
+      const valueNode = document.createElement('span');
+      valueNode.className = 'status-value';
+      valueNode.textContent = value;
+      item.append(labelNode, valueNode);
+      status.appendChild(item);
+    });
+  }
+
+  function appendStock(item) {
+    const body = $('stockBody');
+    if (body.querySelector('.empty')) body.replaceChildren();
+
+    const row = document.createElement('tr');
+    const values = [
+      String(item.count ?? foundCount),
+      item.stock_code || '',
+      item.stock_name || '',
+      item.market || '',
+      number(item.available_qty),
+      number(item.limit_qty),
+      number(item.used_qty),
+    ];
+
+    values.forEach((value, index) => {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      if ([0, 1, 4, 5, 6].includes(index)) cell.classList.add('num');
+      row.appendChild(cell);
+    });
+    body.appendChild(row);
+  }
+
+  function finishButton() {
+    $('searchBtn').disabled = false;
+    $('searchBtn').textContent = '다시 조회';
+  }
+
+
+  const lookupDialog = $('lookupDialog');
+
+  $('oneSearchBtn').addEventListener('click', () => {
+    $('lookupName').value = '';
+    $('lookupResult').replaceChildren();
+    $('lookupSubmit').disabled = false;
+    lookupDialog.showModal();
+    $('lookupName').focus();
+  });
+
+  $('lookupCancel').addEventListener('click', () => lookupDialog.close());
+  $('lookupName').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') $('lookupSubmit').click();
+  });
+
+  $('lookupSubmit').addEventListener('click', async () => {
+    const query = $('lookupName').value.trim();
+    const resultBox = $('lookupResult');
+    if (!query) {
+      resultBox.textContent = '종목명 또는 종목코드를 입력하세요.';
+      return;
+    }
+
+    const button = $('lookupSubmit');
+    button.disabled = true;
+    button.textContent = '조회 중...';
+    resultBox.textContent = '종목을 검색하고 대주가능 여부를 조회하고 있습니다.';
+
+    try {
+      const response = await fetch(`/api/deju/one?query=${encodeURIComponent(query)}`);
+      const data = await response.json();
+
+      if (!response.ok) throw new Error(data.detail || '조회에 실패했습니다.');
+
+      if (data.matches && data.matches.length > 1) {
+        resultBox.replaceChildren();
+        const message = document.createElement('div');
+        message.textContent = '동일한 검색어에 해당하는 종목이 여러 개입니다. 아래에서 선택하세요.';
+        resultBox.appendChild(message);
+        data.matches.forEach((item) => {
+          const choice = document.createElement('button');
+          choice.type = 'button';
+          choice.style.cssText = 'display:block;width:100%;margin-top:7px;text-align:left;background:#e2e8f0;color:#1e293b;';
+          choice.textContent = `${item.stock_code} ${item.stock_name} (${item.market})`;
+          choice.addEventListener('click', () => runOneLookup(item.stock_code));
+          resultBox.appendChild(choice);
+        });
+      } else if (data.stock) {
+        showOneResult(data.stock);
+      } else {
+        resultBox.textContent = data.message || '검색 결과가 없습니다.';
+      }
+    } catch (error) {
+      resultBox.textContent = error.message || '조회 중 오류가 발생했습니다.';
+    } finally {
+      button.disabled = false;
+      button.textContent = '조회';
+    }
+  });
+
+  async function runOneLookup(code) {
+    const resultBox = $('lookupResult');
+    const button = $('lookupSubmit');
+    button.disabled = true;
+    button.textContent = '조회 중...';
+    resultBox.textContent = '대주가능 여부를 조회하고 있습니다.';
+    try {
+      const response = await fetch(`/api/deju/one?query=${encodeURIComponent(code)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || '조회에 실패했습니다.');
+      if (data.stock) showOneResult(data.stock);
+      else resultBox.textContent = data.message || '조회 결과가 없습니다.';
+    } catch (error) {
+      resultBox.textContent = error.message || '조회 중 오류가 발생했습니다.';
+    } finally {
+      button.disabled = false;
+      button.textContent = '조회';
+    }
+  }
+
+  function showOneResult(stock) {
+    const box = $('lookupResult');
+    box.replaceChildren();
+    const title = document.createElement('div');
+    title.className = stock.lendable ? 'ok' : 'bad';
+    title.textContent = stock.lendable ? '대주 가능' : '대주 불가';
+    const details = document.createElement('div');
+    details.textContent =
+      `${stock.stock_code} ${stock.stock_name} (${stock.market})`;
+    const quantities = document.createElement('div');
+    quantities.textContent =
+      `가능수량 ${number(stock.available_qty)}  ·  한도수량 ${number(stock.limit_qty)}  ·  사용수량 ${number(stock.used_qty)}`;
+    box.append(title, details, quantities);
+  }
+
+
+  $('searchBtn').addEventListener('click', () => {
+    if (stream) stream.close();
+
+    foundCount = 0;
+    $('stockBody').innerHTML = '<tr><td class="empty" colspan="7">조회 결과가 없습니다.</td></tr>';
+    $('searchBtn').disabled = true;
+    $('searchBtn').textContent = '조회 중...';
+    setStatus('종목 마스터 다운로드 중...');
+
+    stream = new EventSource('/api/deju/stream');
+
+    stream.onmessage = (event) => {
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch (error) {
+        setStatus('서버에서 전달한 데이터를 해석하지 못했습니다.', 'error');
+        stream.close();
+        stream = null;
+        finishButton();
+        return;
+      }
+
+      if (message.type === 'found') {
+        foundCount = Number(message.count || foundCount + 1);
+        appendStock(message);
+
+      } else if (message.type === 'progress') {
+        setProgress(message);
+      } else if (message.type === 'complete') {
+        setStatus(
+          `조회 완료 | 조회 종목 ${number(message.completed)}/${number(message.total)} | 대주가능 ${number(message.found)}`
+        );
+        stream.close();
+        stream = null;
+        finishButton();
+      } else if (message.type === 'error') {
+        setStatus(message.message || '조회 중 오류가 발생했습니다.', 'error');
+        stream.close();
+        stream = null;
+        finishButton();
+      }
+    };
+
+    stream.onerror = () => {
+      if (!stream) return;
+      // EventSource는 일시적인 연결 끊김에 대해 자동 재접속합니다.
+      setStatus('서버 연결이 끊겼습니다. 재연결을 시도하고 있습니다.', 'warning');
+    };
+  });
+</script>
+</body>
+</html>

@@ -328,17 +328,32 @@
         {% endfor %}
 
         <div style="margin:8px 0 1px 5px; display:flex; gap:5px; align-items:center;">
+            <button type="button" onclick="goAccountPage('/account')"
+                    onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                💳 계좌
+            </button>
+            <button type="button" onclick="goAccountPage('/order')"
+                    onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                🧾 거래내역
+            </button>
             <button type="button" onclick="location.href='/collect'"
                     onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
-                    style="width:90px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
                 📡 일봉 수집
+            </button>
+            <button type="button" onclick="location.href='/kospi'"
+                    onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                📈 코스피
             </button>
         </div>
 
         <div style="margin:0px 0 6px 5px; display:flex; gap:5px; align-items:center;">
             <button type="button" onclick="location.href='/fin/view?code='+(currentCode||'005930')+'&name='+encodeURIComponent(currentName||'삼성전자')"
                     onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='#ffffff'"
-                    style="width:90px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;">
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
                 📊 재무분석
             </button>
 
@@ -346,7 +361,7 @@
                     onclick="location.href='/golden'"
                     onmouseover="this.style.background='#f0f7ff'"
                     onmouseout="this.style.background='#ffffff'"
-                    style="width:90px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;">
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 5px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
                 🟡 Golden
             </button>
 
@@ -354,7 +369,7 @@
                     onclick="location.href='/jisu'"
                     onmouseover="this.style.background='#f0f7ff'"
                     onmouseout="this.style.background='#ffffff'"
-                    style="width:60px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 4px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 4px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
                 📈 지수
             </button>
 
@@ -362,7 +377,7 @@
                     onclick="location.href='/macro'"
                     onmouseover="this.style.background='#f0f7ff'"
                     onmouseout="this.style.background='#ffffff'"
-                    style="width:96px;height:34px;background:#ffffff;border:1px solid #555;color:#111111;padding:0 6px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
+                    style="width:88px;height:34px;text-align:left;background:#ffffff;border:1px solid #555;color:#111111;padding:0 6px;cursor:pointer;border-radius:5px;font-weight:550;white-space:nowrap;">
                 🌐 경제지표
             </button>
         </div>
@@ -499,6 +514,13 @@
 <script id="kospi-data" type="application/json">{{ kospi | tojson }}</script>
 
 <script>
+function goAccountPage(path) {
+    const accountId = localStorage.getItem('selected_account_id');
+    const url = new URL(path, window.location.origin);
+    if (accountId) url.searchParams.set('account_id', accountId);
+    window.location.href = url.pathname + url.search;
+}
+
 const CHECKBOX_IDS = [
     'toggleMA',
     'toggleEMA26',

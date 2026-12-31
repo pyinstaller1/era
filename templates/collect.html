@@ -4,11 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>데이터 수집</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
 
     <style>
         :root {
             color-scheme: light;
-            font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+            font-family: "Pretendard", sans-serif;
             background: #f4f6f9;
             color: #202938;
         }
@@ -70,6 +71,26 @@
             gap: 8px;
         }
 
+        .ilbong-controls {
+            flex-wrap: wrap;
+            overflow-x: visible;
+            padding-bottom: 2px;
+        }
+
+        .ilbong-controls > .field:first-child {
+            gap: 0;
+            column-gap: 0;
+        }
+
+        .ilbong-controls > .field:first-child input {
+            width: 50px;
+            min-width: 50px;
+            flex: 0 0 50px;
+            box-sizing: border-box;
+            padding: 0 3px;
+            text-align: center;
+        }
+
         .field {
             display: flex;
             flex-direction: row;
@@ -77,10 +98,62 @@
             gap: 8px;
         }
 
+        /* 시작 순번 입력칸과 '/' 사이에는 간격을 두지 않음 */
+        .field.start-index-field {
+            gap: 0;
+            column-gap: 0;
+            flex: 0 0 auto;
+        }
+
+        .start-index-field .field-unit {
+            margin: 0;
+            padding: 0;
+        }
+
+        /* 지수·지표 수집 일수 입력칸 */
+        .jisu-panel .controls .field,
+        .macro-panel .controls .field {
+            gap: 0;
+            column-gap: 0;
+        }
+
+        #jisuDays,
+        #macroDays {
+            width: 50px;
+            min-width: 50px;
+            flex: 0 0 50px;
+            padding: 0 3px;
+            text-align: center;
+        }
+
         .field-unit {
             font-size: 14px;
             color: #4b5667;
+            white-space: nowrap;
         }
+
+        .start-index-input {
+            display: block;
+            width: 38px;
+            min-width: 38px;
+            flex: 0 0 38px;
+            box-sizing: border-box;
+            padding: 0 3px;
+            margin: 0;
+            text-align: center;
+            appearance: textfield;
+            -moz-appearance: textfield;
+        }
+
+        .start-index-input::-webkit-inner-spin-button,
+        .start-index-input::-webkit-outer-spin-button,
+        #days::-webkit-inner-spin-button,
+        #days::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+
+        #days { appearance: textfield; -moz-appearance: textfield; }
 
         input {
             width: 105px;
@@ -105,6 +178,18 @@
         }
 
         button:disabled { opacity: .5; cursor: not-allowed; }
+        .stop-button { background: #dc2626; }
+        .ilbong-db-status-inline {
+            flex: 0 0 100%;
+            min-width: 0;
+            max-width: none;
+            max-height: 88px;
+            overflow-y: auto;
+            margin: -3px 0 0;
+            padding: 0;
+            border-left: 0;
+        }
+        .ilbong-db-status-inline .db-detail { margin-left: 6px; }
 
         .status-row {
             display: flex;
@@ -165,6 +250,29 @@
         .error { color: #FCA5A5; }
         .success { color: #86EFAC; }
 
+        .deju-link-row {
+            margin-top: 12px;
+            display: flex;
+            justify-content: flex-start;
+        }
+
+        .deju-link {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 112px;
+            padding: 9px 18px;
+            border-radius: 7px;
+            background: #2563eb;
+            color: #fff;
+            font-size: 14px;
+            font-weight: 700;
+            text-decoration: none;
+            transition: background .15s ease;
+        }
+
+        .deju-link:hover { background: #1d4ed8; }
+
         @media (max-width: 1200px) {
             .collect-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
@@ -188,14 +296,19 @@
         <!-- 일봉 데이터 수집 -->
 
         <section class="panel">
-        <div class="controls">
+        <div class="controls ilbong-controls">
             <div class="field">
                 <input id="days" type="number" min="1" max="500" step="1" value="500" aria-label="수집 일수">
                 <span class="field-unit">일</span>
             </div>
-            <button id="ilbongStartBtn" type="button">일봉 수집 시작</button>
+            <div class="field start-index-field">
+                <input id="startIndex" class="start-index-input" type="number" min="1" max="1" step="1" value="1" aria-label="시작 종목 순번" disabled>
+                <span class="field-unit" id="startIndexUnit">/0번부터</span>
+            </div>
+            <button id="ilbongStartBtn" type="button">일봉 수집</button>
+            <button id="ilbongStopBtn" type="button" class="stop-button" disabled>중단</button>
+            <div id="ilbongDbStatus" class="db-status ilbong-db-status-inline">DB 저장 현황 조회 중...</div>
         </div>
-        <div id="ilbongDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
 
         <div class="status-row">
             <span id="ilbongStatus" class="status">대기 중</span>
@@ -205,8 +318,49 @@
             <div id="ilbongProgressBar" class="progress-bar"></div>
         </div>
 
-        <div class="log-title">일봉 실시간 수집 로그</div>
+        <div class="log-title">일봉 수집 로그</div>
         <div id="ilbongLog" class="log" aria-live="polite"></div>
+        </section>
+      </div>
+
+
+      <div class="collect-column">
+        <section class="panel jisu-panel">
+            <div class="controls">
+                <div class="field">
+                    <input id="jisuDays" type="number" min="1" max="500" step="1" value="500" aria-label="지수 수집 일수">
+                    <span class="field-unit">일</span>
+                </div>
+                <button id="jisuStartBtn" type="button">지수 수집</button>
+            </div>
+            <div id="jisuDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
+            <div class="status-row">
+                <span id="jisuStatus" class="status">대기 중</span>
+                <span id="jisuPercent" class="percent">0%</span>
+            </div>
+            <div class="progress-track"><div id="jisuProgressBar" class="progress-bar"></div></div>
+            <div class="log-title">지수 수집 로그</div>
+            <div id="jisuLog" class="log" aria-live="polite"></div>
+        </section>
+      </div>
+
+      <div class="collect-column">
+        <section class="panel macro-panel">
+            <div class="controls">
+                <div class="field">
+                    <input id="macroDays" type="number" min="1" max="5000" step="1" value="500" aria-label="경제지표 수집 일수">
+                    <span class="field-unit">일</span>
+                </div>
+                <button id="macroStartBtn" type="button">경제지표 수집</button>
+            </div>
+            <div id="macroDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
+            <div class="status-row">
+                <span id="macroStatus" class="status">대기 중</span>
+                <span id="macroPercent" class="percent">0%</span>
+            </div>
+            <div class="progress-track"><div id="macroProgressBar" class="progress-bar"></div></div>
+            <div class="log-title">경제지표 수집 로그</div>
+            <div id="macroLog" class="log" aria-live="polite"></div>
         </section>
       </div>
 
@@ -215,7 +369,7 @@
 
         <section class="panel fin-panel">
         <div class="controls">
-            <button id="finStartBtn" type="button">재무정보 수집 시작</button>
+            <button id="finStartBtn" type="button">재무정보 수집</button>
         </div>
         <div id="finDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
 
@@ -227,49 +381,12 @@
             <div id="finProgressBar" class="progress-bar"></div>
         </div>
 
-        <div class="log-title">재무정보 실시간 수집 로그</div>
+        <div class="log-title">재무정보 수집 로그</div>
         <div id="finLog" class="log" aria-live="polite"></div>
         </section>
-      </div>
-
-      <div class="collect-column">
-        <section class="panel jisu-panel">
-            <div class="controls">
-                <div class="field">
-                    <input id="jisuDays" type="number" min="1" max="500" step="1" value="500" aria-label="지수 수집 일수">
-                    <span class="field-unit">일</span>
-                </div>
-                <button id="jisuStartBtn" type="button">지수 수집 시작</button>
-            </div>
-            <div id="jisuDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
-            <div class="status-row">
-                <span id="jisuStatus" class="status">대기 중</span>
-                <span id="jisuPercent" class="percent">0%</span>
-            </div>
-            <div class="progress-track"><div id="jisuProgressBar" class="progress-bar"></div></div>
-            <div class="log-title">지수 실시간 수집 로그</div>
-            <div id="jisuLog" class="log" aria-live="polite"></div>
-        </section>
-      </div>
-
-      <div class="collect-column">
-        <section class="panel macro-panel">
-            <div class="controls">
-                <div class="field">
-                    <input id="macroDays" type="number" min="1" max="5000" step="1" value="500" aria-label="지표 수집 일수">
-                    <span class="field-unit">일</span>
-                </div>
-                <button id="macroStartBtn" type="button">지표 수집 시작</button>
-            </div>
-            <div id="macroDbStatus" class="db-status">DB 저장 현황 조회 중...</div>
-            <div class="status-row">
-                <span id="macroStatus" class="status">대기 중</span>
-                <span id="macroPercent" class="percent">0%</span>
-            </div>
-            <div class="progress-track"><div id="macroProgressBar" class="progress-bar"></div></div>
-            <div class="log-title">지표 실시간 수집 로그</div>
-            <div id="macroLog" class="log" aria-live="polite"></div>
-        </section>
+        <div class="deju-link-row">
+            <a class="deju-link" href="/deju">대주종목</a>
+        </div>
       </div>
     </div>
 </div>
@@ -337,7 +454,7 @@
             const dateText = formatShortDateWithWeekday(latestDate);
 
             const line = document.createElement("div");
-            line.textContent = `재무 ${rows.length.toLocaleString("ko-KR")}종목 · ${dateText} 갱신`;
+            line.textContent = `재무 ${rows.length.toLocaleString("ko-KR")}종목 · ${dateText}`;
             element.appendChild(line);
             return;
         }
@@ -376,7 +493,11 @@
     // --------------------------------------------------------
     const ilbong = {
         button: document.getElementById("ilbongStartBtn"),
+        stopButton: document.getElementById("ilbongStopBtn"),
         days: document.getElementById("days"),
+        startIndex: document.getElementById("startIndex"),
+        startIndexUnit: document.getElementById("startIndexUnit"),
+        targetCount: 0,
         status: document.getElementById("ilbongStatus"),
         percent: document.getElementById("ilbongPercent"),
         bar: document.getElementById("ilbongProgressBar"),
@@ -399,6 +520,30 @@
         ilbong.percent.textContent = percent + "%";
         ilbong.bar.style.width = percent + "%";
     }
+
+    async function loadIlbongTargetCount() {
+        const response = await fetch("/api/collect/ilbong/target-count");
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data.detail || "종목 수를 조회하지 못했습니다.");
+        }
+
+        const total = Math.max(0, Number(data.count) || 0);
+        ilbong.targetCount = total;
+        ilbong.startIndex.max = String(Math.max(1, total));
+        ilbong.startIndexUnit.textContent = `/${total}번부터`;
+        ilbong.startIndex.disabled = total === 0;
+
+        const current = Number(ilbong.startIndex.value) || 1;
+        ilbong.startIndex.value = String(Math.min(Math.max(1, current), Math.max(1, total)));
+    }
+
+    ilbong.startIndex.addEventListener("change", () => {
+        const max = ilbong.targetCount || 1;
+        let value = Number(ilbong.startIndex.value);
+        if (!Number.isInteger(value)) value = 1;
+        ilbong.startIndex.value = String(Math.min(max, Math.max(1, value)));
+    });
 
     function closeIlbongStream() {
         if (ilbong.stream) {
@@ -455,7 +600,7 @@
 
                 appendLog(ilbong.log, message);
 
-                if (message.includes("일봉 수집 시작")) {
+                if (message.includes("일봉 수집")) {
                     ilbong.status.textContent = "수집 준비 중";
                 }
 
@@ -463,20 +608,26 @@
                     ilbong.status.textContent = "수집 완료";
                     if (ilbong.total) setIlbongProgress(ilbong.total, ilbong.total);
                     ilbong.button.disabled = false;
+                    ilbong.stopButton.disabled = true;
                     ilbong.restartRequested = false;
                     closeIlbongStream();
                     fetchDbStatus("/api/collect/ilbong/db-status", ilbong.dbStatus, "ilbong");
-                } else if (message.includes("수집 중단")) {
+                } else if (
+                    message.includes("기존 수집 작업 중단") ||
+                    message.includes("수집 중단")
+                ) {
                     if (ilbong.restartRequested) {
                         ilbong.status.textContent = "새 수집 작업 대기 중";
                         return;
                     }
                     ilbong.status.textContent = "수집 중단";
                     ilbong.button.disabled = false;
+                    ilbong.stopButton.disabled = true;
                     closeIlbongStream();
                 } else if (message.startsWith("수집 오류:")) {
                     ilbong.status.textContent = "오류 발생";
                     ilbong.button.disabled = false;
+                    ilbong.stopButton.disabled = true;
                     closeIlbongStream();
                 }
             };
@@ -485,10 +636,17 @@
 
     ilbong.button.addEventListener("click", async () => {
         const days = Number(ilbong.days.value);
+        const startIndex = Number(ilbong.startIndex.value);
 
         if (!Number.isInteger(days) || days < 1 || days > 500) {
             alert("수집 일수는 1~500 사이의 정수로 입력하세요.");
             ilbong.days.focus();
+            return;
+        }
+
+        if (!Number.isInteger(startIndex) || startIndex < 1 || startIndex > ilbong.targetCount) {
+            alert(`시작 순번은 1~${ilbong.targetCount} 사이로 입력하세요.`);
+            ilbong.startIndex.focus();
             return;
         }
 
@@ -503,7 +661,7 @@
             const response = await fetch("/api/collect/ilbong/start", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ days })
+                body: JSON.stringify({ days, start_index: startIndex })
             });
 
             const data = await response.json().catch(() => ({}));
@@ -517,11 +675,31 @@
             ilbong.status.textContent = ilbong.restartRequested
                 ? "새 수집 작업 예약"
                 : "수집 시작";
+            ilbong.stopButton.disabled = false;
         } catch (error) {
             ilbong.status.textContent = "시작 실패";
             appendLog(ilbong.log, `시작 오류: ${error.message}`, "error");
             ilbong.button.disabled = false;
+            ilbong.stopButton.disabled = true;
             closeIlbongStream();
+        }
+    });
+
+    ilbong.stopButton.addEventListener("click", async () => {
+        ilbong.stopButton.disabled = true;
+        ilbong.status.textContent = "중단 요청 중";
+        try {
+            const response = await fetch("/api/collect/ilbong/stop", { method: "POST" });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.detail || data.message || `HTTP ${response.status}`);
+            }
+            if (data.message) appendLog(ilbong.log, data.message);
+            ilbong.status.textContent = "중단 처리 중";
+        } catch (error) {
+            ilbong.status.textContent = "중단 요청 실패";
+            appendLog(ilbong.log, `중단 오류: ${error.message}`, "error");
+            ilbong.stopButton.disabled = false;
         }
     });
 
@@ -607,7 +785,7 @@
                 }
                 appendLog(fin.log, message);
 
-                if (message.includes("재무정보 수집 시작")) {
+                if (message.includes("재무정보 수집")) {
                     fin.status.textContent = "수집 준비 중";
                 }
 
@@ -727,7 +905,7 @@
                     setJisuProgress(Number(itemMatch[1]), Number(itemMatch[2]));
                 }
                 appendLog(jisu.log, message);
-                if (message.includes("지수 수집 시작")) jisu.status.textContent = "수집 준비 중";
+                if (message.includes("지수 수집")) jisu.status.textContent = "수집 준비 중";
                 if (message.includes("지수 수집 완료")) {
                     jisu.status.textContent = "수집 완료";
                     if (jisu.total) setJisuProgress(jisu.total, jisu.total);
@@ -813,7 +991,7 @@
                     if (total > 0) setMacroProgress(Math.floor((current - 1) / total * 100));
                 }
                 if (progressMatch) setMacroProgress(Number(progressMatch[1]));
-                if (message.includes("지표 수집 시작")) macro.status.textContent = "수집 중";
+                if (message.includes("지표 수집")) macro.status.textContent = "수집 중";
                 if (message.includes("지표 수집 완료")) {
                     macro.status.textContent = "수집 완료"; setMacroProgress(100);
                     macro.button.disabled = false; source.close(); macro.stream = null;
@@ -864,6 +1042,11 @@
     // --------------------------------------------------------
     // 최초 DB 현황 조회
     // --------------------------------------------------------
+    loadIlbongTargetCount().catch(error => {
+        ilbong.startIndex.disabled = true;
+        ilbong.startIndexUnit.textContent = "/ 조회 실패";
+        console.error("일봉 수집 대상 종목 수 조회 실패:", error);
+    });
     fetchDbStatus("/api/collect/ilbong/db-status", ilbong.dbStatus, "ilbong");
     fetchDbStatus("/api/collect/fin/db-status", fin.dbStatus, "fin");
     fetchJisuDbStatus();

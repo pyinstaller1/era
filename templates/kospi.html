@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>코스피 분석</title>
+<link rel="stylesheet" type="text/css" href="/static/pretendard/pretendard-subset.css">
+<script src="/static/lightweight-charts.standalone.production.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:14px 18px 26px;font-family:Pretendard,Arial,sans-serif;color:#172033;background:#fff}
+.page{width:100%;max-width:1300px;margin:0 auto;padding:0 15px}
+.page-title{font-size:23px;font-weight:800;margin:0 0 12px}
+.two-column{display:grid;grid-template-columns:730px 730px;gap:30px;align-items:start;justify-content:center}
+.left-panel,.right-panel{min-width:0}
+#main-chart-wrap{position:relative;width:700px;max-width:100%}
+.chart{width:700px;max-width:100%;position:relative;overflow:hidden}
+#kospi-chart{height:303px;width:700px;max-width:700px;overflow:hidden}
+#rsi-chart{height:80px;width:700px;max-width:700px;margin-top:-5px;overflow:hidden}
+#macd-chart{height:80px;width:700px;max-width:700px;margin-top:-5px;overflow:hidden}
+#flow-chart{height:120px;width:700px;max-width:700px;overflow:hidden}
+#kospi-title{position:absolute;top:20px;left:35%;transform:translate(-50%,-50%);font-size:38px;font-weight:800;color:rgba(100,149,237,.5);pointer-events:none;z-index:3;white-space:nowrap}
+#ma-legend{position:absolute;top:0;left:7px;z-index:4;background:rgba(255,255,255,.85);padding:3px 8px;border-radius:4px;font-size:12px;pointer-events:none}
+#ohlcv-hud{display:none;position:absolute;top:0;left:7px;z-index:20;pointer-events:none;background:rgba(255,255,255,.96);color:#0f172a;border:1px solid #cbd5e1;border-radius:4px;padding:2px 7px;font-size:11px;line-height:1.28;font-variant-numeric:tabular-nums;white-space:nowrap}
+#ohlcv-hud .hud-meta{display:flex;align-items:center;gap:6px;font-size:10px;color:#64748b}
+#ohlcv-hud .hud-date{font-weight:700;color:#475569}
+#ohlcv-hud .hud-line{display:flex;align-items:center;gap:8px}
+.hud-up{color:#d60000;font-weight:600}.hud-down{color:#0057d8;font-weight:600}
+#rsi-label{position:absolute;top:7px;left:8px;z-index:10;font-size:14px;font-weight:bold;pointer-events:none;white-space:nowrap;color:#333}
+#rsi-hud{display:none;position:absolute;top:5px;left:8px;z-index:11;padding:2px 5px;background:rgba(255,255,255,.9);font-size:12px;pointer-events:none;font-variant-numeric:tabular-nums}
+#macd-label{position:absolute;top:8px;left:5px;z-index:10;font-size:14px;font-weight:bold;color:#1976D2;pointer-events:none}
+#flow-legend{position:absolute;top:8px;left:8px;z-index:10;font-size:11px;background:rgba(255,255,255,.86);padding:2px 3px;border-radius:3px;pointer-events:none}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:10px 0 0;font-size:13px}
+.controls label{white-space:nowrap;cursor:pointer}
+.table-wrap{width:564px;max-width:100%;margin-top:22px;max-height:225px;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;border:1px solid #ccc;border-radius:4px;background:#fff}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;z-index:1;padding:6px 8px;background:#f8f8f8;border-bottom:1px solid #ccc;font-size:12px;text-align:right}
+th:first-child,td:first-child{text-align:center}
+td{padding:5px 8px;border-bottom:1px solid #eee;font-size:12px;text-align:right;white-space:nowrap}
+tbody tr:hover{background:#e3f2fd}
+.positive{color:#d00000}.negative{color:#0057d8}
+.right-panel{width:730px;display:flex;flex-direction:column;gap:14px}
+.mini-card{width:730px;min-width:0;border:1px solid #e2e8f0;border-radius:5px;padding:9px 10px;background:#fff}
+.mini-title{margin:0 0 5px;font-size:16px;font-weight:800}
+.mini-chart{width:700px;max-width:100%;height:285px;position:relative}
+.mini-chart-wrap{position:relative;width:700px;max-width:100%}.mini-ma-legend{position:absolute;top:5px;left:7px;z-index:7;padding:2px 6px;background:rgba(255,255,255,.86);font-size:11px;pointer-events:none}.mini-watermark{position:absolute;z-index:4;top:12px;left:50%;transform:translateX(-50%);font-size:29px;font-weight:800;color:rgba(100,149,237,.42);white-space:nowrap;pointer-events:none}.mini-hud{display:none;position:absolute;top:5px;left:7px;z-index:8;padding:2px 7px;border:1px solid #cbd5e1;border-radius:4px;background:rgba(255,255,255,.96);font-size:11px;line-height:1.28;color:#0f172a;pointer-events:none;white-space:nowrap;font-variant-numeric:tabular-nums}.mini-hud .hud-meta{display:flex;align-items:center;gap:6px;font-size:10px;color:#64748b}.mini-hud .hud-date{font-weight:700;color:#475569}.mini-hud .hud-line{display:flex;align-items:center;gap:8px}.mini-hud .hud-ma{display:flex;align-items:center;gap:7px;font-size:10px}.mini-hud b{font-weight:700}.empty{padding:24px;color:#64748b;text-align:center}
+@media(max-width:1520px){.page{max-width:100%;}.two-column{grid-template-columns:minmax(0,730px) minmax(0,730px);gap:20px;}.right-panel,.mini-card{width:100%;}.mini-chart{width:100%;}}
+@media(max-width:900px){body{padding:10px}.two-column{display:flex;flex-direction:column;align-items:center}.left-panel,.right-panel{width:min(730px,100%)}.right-panel{margin-top:20px}.mini-card{width:100%}.mini-chart{height:230px}}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="two-column">
+    <section class="left-panel">
+        <div id="main-chart-wrap">
+            <div id="kospi-chart" class="chart"></div>
+            <div id="rsi-chart" class="chart">
+                <div id="rsi-label">RSI</div><div id="rsi-hud"></div>
+            </div>
+            <div id="macd-chart" class="chart"><div id="macd-label">MACD</div></div>
+            <div style="position:relative;width:100%">
+                <div id="flow-legend">
+                    <span style="color:rgb(214,0,0);font-weight:bold">외국인</span>
+                    <span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold">기관</span>
+                    <span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold">개인</span>
+                </div>
+                <div id="flow-chart" class="chart"></div>
+            </div>
+            <div id="kospi-title">KOSPI</div>
+            <div id="ma-legend">
+                <span style="color:#FF9800">5</span><span style="color:#9C27B0;margin-left:3px">20</span>
+                <span style="color:#2196F3;margin-left:3px">60</span><span style="color:#F44336;margin-left:3px">120</span>
+            </div>
+            <div id="ohlcv-hud"></div>
+        </div>
+        <div class="controls">
+            <label><input type="checkbox" id="toggleEMA26"> 26일선</label>
+            <label><input type="checkbox" id="toggleBollinger"> 볼린저밴드</label>
+            <label><input type="checkbox" id="toggleIlmok"> 일목균형표</label>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>일자</th><th>현재가</th><th>RSI</th><th>외국인</th><th>기관</th><th>개인</th></tr></thead>
+                <tbody id="foreign-table-body"></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="right-panel">
+        <div class="mini-card"><div class="mini-chart-wrap"><div class="mini-ma-legend"><span style="color:#FF9800">5</span> <span style="color:#9C27B0">20</span> <span style="color:#2196F3">60</span> <span style="color:#F44336">120</span></div><div class="mini-watermark">KODEX 200</div><div id="kodex-200-chart" class="mini-chart"></div><div id="kodex-200-hud" class="mini-hud"></div></div></div>
+        <div class="mini-card"><div class="mini-chart-wrap"><div class="mini-ma-legend"><span style="color:#FF9800">5</span> <span style="color:#9C27B0">20</span> <span style="color:#2196F3">60</span> <span style="color:#F44336">120</span></div><div class="mini-watermark">KODEX 인버스</div><div id="kodex-inverse-chart" class="mini-chart"></div><div id="kodex-inverse-hud" class="mini-hud"></div></div></div>
+        <div class="mini-card"><div class="mini-chart-wrap"><div class="mini-ma-legend"><span style="color:#FF9800">5</span> <span style="color:#9C27B0">20</span> <span style="color:#2196F3">60</span> <span style="color:#F44336">120</span></div><div class="mini-watermark">NASDAQ</div><div id="nasdaq-chart" class="mini-chart"></div><div id="nasdaq-hud" class="mini-hud"></div></div></div>
+    </section>
+</div>
+</div>
+
+<script id="kospi-page-data" type="application/json">{{ page_data | tojson }}</script>
+<script>
+(() => {
+'use strict';
+const data=JSON.parse(document.getElementById('kospi-page-data')?.textContent||'{}');
+const $=id=>document.getElementById(id);
+const n=v=>{if(v===null||v===undefined||v==='')return null;const x=Number(String(v).replace(/,/g,''));return Number.isFinite(x)?x:null};
+const dateKey=v=>{if(!v)return null;if(typeof v==='string')return v.slice(0,10);if(v.year)return `${v.year}-${String(v.month).padStart(2,'0')}-${String(v.day).padStart(2,'0')}`;return null};
+const timeOf=r=>dateKey(r.date);
+const timeKey=t=>typeof t==='string'?t:`${t.year}-${String(t.month).padStart(2,'0')}-${String(t.day).padStart(2,'0')}`;
+const fmt=v=>n(v)===null?'-':Math.round(n(v)).toLocaleString('ko-KR');
+const crosshairNoHorz={
+ mode:LightweightCharts.CrosshairMode.Normal,
+ vertLine:{visible:true,labelVisible:false,width:1,color:'rgba(71,85,105,.75)',style:LightweightCharts.LineStyle.Dotted},
+ horzLine:{visible:false,labelVisible:false}
+};
+function chartOptions(el,height,compact=false){
+ return {width:el.clientWidth||700,height,layout:{background:{type:'solid',color:'#fff'},textColor:compact?'#64748b':'#334155',attributionLogo:false},
+  rightPriceScale:{minimumWidth:compact?58:75,scaleMargins:{top:.04,bottom:.08}},
+  timeScale:{rightOffset:10,barSpacing:6,fixLeftEdge:true,fixRightEdge:true,borderColor:'#e2e8f0'},
+  grid:{vertLines:{visible:true,color:'#e5e7eb'},horzLines:{visible:false}},crosshair:crosshairNoHorz,
+  localization:{priceFormatter:p=>Math.floor(p).toLocaleString('ko-KR')}};
+}
+function line(chart,rows,key,color,width=1.2,visible=true){
+ const s=chart.addSeries(LightweightCharts.LineSeries,{color,lineWidth:width,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,visible});
+ s.setData(rows.filter(r=>timeOf(r)&&n(r[key])!==null).map(r=>({time:timeOf(r),value:n(r[key])})));
+ return s;
+}
+function syncCharts(charts,count){
+ const maxIdx=count-1;let syncing=false;
+ charts.forEach(source=>source.timeScale().subscribeVisibleLogicalRangeChange(range=>{
+  if(!range||syncing)return;
+  const width=Math.max(10,range.to-range.from);let to=Math.min(maxIdx,range.to),from=to-width;
+  if(from<0){from=0;to=Math.min(maxIdx,width)}
+  const clamped={from,to};syncing=true;
+  if(Math.abs(from-range.from)>.01||Math.abs(to-range.to)>.01)source.timeScale().setVisibleLogicalRange(clamped);
+  charts.forEach(target=>{if(target!==source)target.timeScale().setVisibleLogicalRange(clamped)});
+  syncing=false;
+ }));
+}
+
+function syncMiniCharts(items){
+ const active=items.filter(item=>item && item.chart && item.count>0);
+ let isSyncingRange=false;
+
+ // 각 차트의 마지막 봉을 기준으로 보이는 논리적 범위를 동기화합니다.
+ active.forEach(sourceItem=>{
+  sourceItem.chart.timeScale().subscribeVisibleLogicalRangeChange(range=>{
+   if(!range || isSyncingRange)return;
+
+   isSyncingRange=true;
+   try{
+    const sourceLast=sourceItem.count-1;
+    const span=range.to-range.from;
+
+    active.forEach(targetItem=>{
+     if(targetItem===sourceItem)return;
+
+     const targetLast=targetItem.count-1;
+     let from=targetLast-(sourceLast-range.from);
+     let to=targetLast-(sourceLast-range.to);
+
+     // 데이터 경계에 맞춰 이동하되 표시 봉 수(확대 비율)는 유지합니다.
+     const width=Math.max(1,to-from);
+     if(from<0){
+      from=0;
+      to=Math.min(targetLast,from+width);
+     }
+     if(to>targetLast){
+      to=targetLast;
+      from=Math.max(0,to-width);
+     }
+
+     targetItem.chart.timeScale().setVisibleLogicalRange({from,to});
+    });
+   }catch(error){
+    console.error('2단 차트 동기화 오류:',error);
+   }finally{
+    isSyncingRange=false;
+   }
+  });
+ });
+
+ // 세 차트 모두 최근 88개 봉을 기본 표시합니다.
+ active.forEach(item=>{
+  const to=item.count-1;
+  const from=Math.max(0,to-87);
+  item.chart.timeScale().setVisibleLogicalRange({from,to});
+ });
+}
+function resizeCharts(charts){
+ const resize=()=>charts.forEach(c=>{const el=c.chartElement?.();if(el)c.applyOptions({width:700})});
+ if(window.ResizeObserver){const ro=new ResizeObserver(resize);charts.forEach(c=>{const el=c.chartElement?.();if(el)ro.observe(el)});}
+ window.addEventListener('resize',resize,{passive:true});
+}
+function renderMain(rows){
+ const container=$('kospi-chart'),hud=$('ohlcv-hud'),maLegend=$('ma-legend'),rsiLabel=$('rsi-label'),rsiHud=$('rsi-hud');
+ if(!rows.length){container.innerHTML='<div class="empty">코스피 데이터가 없습니다.</div>';return}
+ const valid=rows.filter(r=>timeOf(r)&&['open','high','low','close'].every(k=>n(r[k])!==null));
+ if(!valid.length){container.innerHTML='<div class="empty">표시할 코스피 OHLC 데이터가 없습니다.</div>';return}
+ const byTime=new Map(valid.map(r=>[timeOf(r),r]));
+ const chart=LightweightCharts.createChart(container,{...chartOptions(container,303),width:700});
+ const volume=chart.addSeries(LightweightCharts.HistogramSeries,{priceFormat:{type:'volume'},priceScaleId:'',priceLineVisible:false,lastValueVisible:false});
+ volume.priceScale().applyOptions({scaleMargins:{top:.8,bottom:0}});
+ volume.setData(valid.map(r=>({time:timeOf(r),value:n(r.volume)||0,color:n(r.close)>=n(r.open)?'rgba(214,0,0,.35)':'rgba(0,87,216,.35)'})));
+ const ilmokVisible=$('toggleIlmok').checked;
+ const ilmokA=chart.addSeries(LightweightCharts.AreaSeries,{topColor:'rgba(255,82,82,0)',bottomColor:'rgba(255,255,255,.3)',lineColor:'#2196F3',lineWidth:1,lastValueVisible:false,autoscaleInfoProvider:()=>null,crosshairMarkerVisible:false,visible:ilmokVisible});
+ const ilmokB=chart.addSeries(LightweightCharts.AreaSeries,{topColor:'rgba(82,82,255,0)',bottomColor:'rgba(255,255,255,.3)',lineColor:'#F44336',lineWidth:1,lastValueVisible:false,autoscaleInfoProvider:()=>null,crosshairMarkerVisible:false,visible:ilmokVisible});
+ ilmokA.setData(rows.filter(r=>timeOf(r)&&n(r.ilmok_a)!==null).map(r=>({time:timeOf(r),value:n(r.ilmok_a)})));
+ ilmokB.setData(rows.filter(r=>timeOf(r)&&n(r.ilmok_b)!==null).map(r=>({time:timeOf(r),value:n(r.ilmok_b)})));
+ const maDefs=[['ma5','#FF9800'],['ma20','#9C27B0'],['ma60','#2196F3'],['ma120','#F44336']];
+ const maSeries=maDefs.map(([key,color])=>line(chart,rows,key,color,.8,true));
+ const candle=chart.addSeries(LightweightCharts.CandlestickSeries,{upColor:'#d60000',borderUpColor:'#d60000',wickUpColor:'#d60000',downColor:'#0057d8',borderDownColor:'#0057d8',wickDownColor:'#0057d8',priceFormat:{type:'price',precision:0,minMove:1},priceLineVisible:false,lastValueVisible:false});
+ candle.setData(valid.map(r=>({time:timeOf(r),open:n(r.open),high:n(r.high),low:n(r.low),close:n(r.close)})));
+ const hideHud=()=>{hud.style.display='none';maLegend.style.display='block'};
+ chart.subscribeCrosshairMove(param=>{
+  if(!param||!param.time||!param.point||param.point.x<0||param.point.y<0||param.point.x>container.clientWidth||param.point.y>container.clientHeight){hideHud();return}
+  const key=timeKey(param.time),r=byTime.get(key),bar=param.seriesData?.get(candle);
+  if(!r||!bar){hideHud();return}
+  const o=bar.open??n(r.open),h=bar.high??n(r.high),l=bar.low??n(r.low),c=bar.close??n(r.close),v=n(r.volume)||0;
+  if([o,h,l,c].some(x=>x==null)){hideHud();return}
+  const dir=c>=o?'hud-up':'hud-down',short=key.slice(5);
+  hud.innerHTML=`<div class="hud-meta"><span class="hud-date">${short}</span><span>거래량 ${fmt(v)}</span></div>
+   <div class="hud-line"><span>시 <span class="${dir}">${fmt(o)}</span></span><span>종 <span class="${dir}">${fmt(c)}</span></span></div>
+   <div class="hud-line"><span>고 <span class="hud-up">${fmt(h)}</span></span><span>저 <span class="hud-down">${fmt(l)}</span></span></div>`;
+  maLegend.style.display='none';hud.style.display='block';
+ });
+ const ema=line(chart,rows,'ema26','#000',2,$('toggleEMA26').checked);
+ const bollU=line(chart,rows,'bol_u','#777',2,$('toggleBollinger').checked);
+ const bollM=line(chart,rows,'ma20','#777',2,$('toggleBollinger').checked);
+ const bollL=line(chart,rows,'bol_l','#777',2,$('toggleBollinger').checked);
+ $('toggleEMA26').addEventListener('change',e=>ema.applyOptions({visible:e.target.checked}));
+ $('toggleBollinger').addEventListener('change',e=>[bollU,bollM,bollL].forEach(x=>x.applyOptions({visible:e.target.checked})));
+ $('toggleIlmok').addEventListener('change',e=>[ilmokA,ilmokB].forEach(x=>x.applyOptions({visible:e.target.checked})));
+
+ const charts=[chart];
+ // RSI: same crosshair style, 70/30 zones and hover value label as index.html.
+ const rsiRows=rows.filter(r=>timeOf(r)&&n(r.rsi14)!==null),rsiEl=$('rsi-chart');
+ const rsiChart=LightweightCharts.createChart(rsiEl,{...chartOptions(rsiEl,80,true),width:700});
+ rsiChart.applyOptions({rightPriceScale:{minimumWidth:75,scaleMargins:{top:.05,bottom:.05},ticksVisible:false},timeScale:{visible:false,fixLeftEdge:true,fixRightEdge:true}});
+ const first=timeOf(valid[0]),last=timeOf(valid[valid.length-1]);
+ const anchor=rsiChart.addSeries(LightweightCharts.LineSeries,{color:'rgba(0,0,0,0)',priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+ anchor.setData([{time:first,value:0},{time:last,value:100}]);
+ const rsiLine=rsiChart.addSeries(LightweightCharts.LineSeries,{color:'#64748B',lineWidth:1.2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:100},margins:{above:0,below:0}})});
+ const rsiPoints=rsiRows.map(r=>({time:timeOf(r),value:n(r.rsi14)}));rsiLine.setData(rsiPoints);
+ [{price:70,color:'rgba(211,47,47,.75)'},{price:50,color:'rgba(148,163,184,.55)'},{price:30,color:'rgba(25,118,210,.75)'}].forEach(x=>{const s=rsiChart.addSeries(LightweightCharts.LineSeries,{color:x.color,lineWidth:1,lineStyle:LightweightCharts.LineStyle.Dotted,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});s.setData([{time:first,value:x.price},{time:last,value:x.price}])});
+ const rsiByTime=new Map(rsiPoints.map(x=>[x.time,x.value]));
+ rsiChart.subscribeCrosshairMove(param=>{
+  if(!param||!param.time||!param.point||param.point.x<0||param.point.y<0||param.point.x>rsiEl.clientWidth||param.point.y>rsiEl.clientHeight){rsiHud.style.display='none';rsiLabel.style.display='block';return}
+  const key=timeKey(param.time),v=param.seriesData?.get(rsiLine)?.value??rsiByTime.get(key);
+  if(v==null){rsiHud.style.display='none';rsiLabel.style.display='block';return}
+  const color=v>=70?'#d9534f':v<=30?'#337ab7':'#0f172a';
+  rsiHud.innerHTML=`<b style="color:#475569;margin-right:5px">${key.slice(5)}</b><b style="color:${color}">${Number(v).toFixed(2)}</b>`;
+  rsiLabel.style.display='none';rsiHud.style.display='block';
+ });
+ charts.push(rsiChart);
+
+ const macdEl=$('macd-chart'),macdChart=LightweightCharts.createChart(macdEl,{...chartOptions(macdEl,80,true),width:700});
+ macdChart.applyOptions({rightPriceScale:{minimumWidth:75},timeScale:{visible:false,fixLeftEdge:true,fixRightEdge:true}});
+ const hist=macdChart.addSeries(LightweightCharts.HistogramSeries,{priceLineVisible:false,lastValueVisible:false});
+ hist.setData(rows.filter(r=>timeOf(r)&&n(r.macd)!==null&&n(r.macd9)!==null).map(r=>{const d=n(r.macd)-n(r.macd9);return{time:timeOf(r),value:d,color:d>=0?'rgba(214,0,0,.5)':'rgba(0,87,216,.5)'}}));
+ line(macdChart,rows,'macd9','#FF9800');line(macdChart,rows,'macd','#1976D2');charts.push(macdChart);
+
+ const flowEl=$('flow-chart'),flowChart=LightweightCharts.createChart(flowEl,{...chartOptions(flowEl,120,true),width:700});
+ flowChart.applyOptions({rightPriceScale:{visible:true,minimumWidth:75,scaleMargins:{top:.05,bottom:.05}},timeScale:{visible:false,fixLeftEdge:true,fixRightEdge:true}});
+ const pSer=flowChart.addSeries(LightweightCharts.HistogramSeries,{color:'rgb(100,180,255)',lastValueVisible:false,priceLineVisible:false});
+ const iSer=flowChart.addSeries(LightweightCharts.HistogramSeries,{color:'rgb(255,215,100)',lastValueVisible:false,priceLineVisible:false});
+ const fSer=flowChart.addSeries(LightweightCharts.HistogramSeries,{color:'rgb(255,100,100)',lastValueVisible:false,priceLineVisible:false});
+ const flowData=rows.filter(r=>timeOf(r));
+ pSer.setData(flowData.map(r=>({time:timeOf(r),value:n(r['개인'])||0})));
+ iSer.setData(flowData.map(r=>({time:timeOf(r),value:n(r['기관'])||0})));
+ fSer.setData(flowData.map(r=>({time:timeOf(r),value:n(r['외국인'])||0})));
+ const flowLegend=$('flow-legend'),flowByTime=new Map(flowData.map(r=>[timeOf(r),r]));
+ const restoreFlow=()=>flowLegend.innerHTML='<span style="color:rgb(214,0,0);font-weight:bold">외국인</span><span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold">기관</span><span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold">개인</span>';
+ flowChart.subscribeCrosshairMove(param=>{
+  if(!param||!param.time||!param.point||param.point.x<0||param.point.y<0||param.point.x>flowEl.clientWidth||param.point.y>flowEl.clientHeight){restoreFlow();return}
+  const key=timeKey(param.time),r=flowByTime.get(key);if(!r){restoreFlow();return}
+  flowLegend.innerHTML=`<span style="color:rgb(214,0,0);font-weight:bold">외국인 ${fmt(r['외국인'])}</span>
+   <span style="margin-left:6px;color:rgb(235,185,40);font-weight:bold">기관 ${fmt(r['기관'])}</span>
+   <span style="margin-left:6px;color:rgb(40,140,240);font-weight:bold">개인 ${fmt(r['개인'])}</span>
+   <span style="margin-left:10px;color:#555;font-weight:bold">${key.slice(5)}</span>`;
+ });
+ const zero=flowChart.addSeries(LightweightCharts.LineSeries,{color:'rgba(71,85,105,.75)',lineWidth:1,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+ zero.setData(flowData.map(r=>({time:timeOf(r),value:0})));charts.push(flowChart);
+ syncCharts(charts,valid.length);
+ chart.timeScale().setVisibleLogicalRange({from:Math.max(0,valid.length-100),to:valid.length-1});
+ resizeCharts(charts);
+
+ const tbody=$('foreign-table-body');
+ tbody.innerHTML=[...rows].reverse().map(r=>{const cls=v=>n(v)>0?'positive':n(v)<0?'negative':'';const rsi=n(r.rsi14);const rsiCls=rsi>70?'positive':rsi!==null&&rsi<=30?'negative':'';return `<tr><td>${timeOf(r)||'-'}</td><td>${fmt(r.close)}</td><td class="${rsiCls}">${rsi?.toFixed(1)??'-'}</td><td class="${cls(r['외국인'])}">${fmt(r['외국인'])}</td><td class="${cls(r['기관'])}">${fmt(r['기관'])}</td><td class="${cls(r['개인'])}">${fmt(r['개인'])}</td></tr>`}).join('');
+}
+function renderMini(id,rows,withVolume){
+ const el=$(id),hud=$(id.replace('-chart','-hud'));
+ if(!rows?.length){el.innerHTML='<div class="empty">저장된 데이터가 없습니다.</div>';return null}
+ const valid=rows.filter(r=>timeOf(r)&&['open','high','low','close'].every(k=>n(r[k])!==null));
+ if(!valid.length){el.innerHTML='<div class="empty">표시할 데이터가 없습니다.</div>';return null}
+ const byTime=new Map(valid.map(r=>[timeOf(r),r]));
+ const chart=LightweightCharts.createChart(el,{...chartOptions(el,285,true),width:700,
+  rightPriceScale:{minimumWidth:75,scaleMargins:{top:.04,bottom:.08}},
+  timeScale:{rightOffset:10,barSpacing:6,fixLeftEdge:true,fixRightEdge:true,borderColor:'#e2e8f0'}});
+ const candle=chart.addSeries(LightweightCharts.CandlestickSeries,{upColor:'#d60000',borderUpColor:'#d60000',wickUpColor:'#d60000',downColor:'#0057d8',borderDownColor:'#0057d8',wickDownColor:'#0057d8',priceLineVisible:false,lastValueVisible:false});
+ candle.setData(valid.map(r=>({time:timeOf(r),open:n(r.open),high:n(r.high),low:n(r.low),close:n(r.close)})));
+
+ const maDefs=[['ma5','#FF9800'],['ma20','#9C27B0'],['ma60','#2196F3'],['ma120','#F44336']];
+ maDefs.forEach(([key,color])=>line(chart,valid,key,color,.9,true));
+ if(withVolume){
+  const vol=chart.addSeries(LightweightCharts.HistogramSeries,{priceFormat:{type:'volume'},priceScaleId:'volume',priceLineVisible:false,lastValueVisible:false});
+  vol.priceScale().applyOptions({scaleMargins:{top:.82,bottom:0},borderVisible:false});
+  vol.setData(valid.filter(r=>n(r.volume)!==null).map(r=>({time:timeOf(r),value:n(r.volume),color:n(r.close)>=n(r.open)?'rgba(214,0,0,.35)':'rgba(0,87,216,.35)'})));
+ }
+ const maLegend=el.parentElement.querySelector('.mini-ma-legend');
+ const hideHud=()=>{if(hud)hud.style.display='none';if(maLegend)maLegend.style.display='block'};
+ chart.subscribeCrosshairMove(param=>{
+  if(!hud||!param||!param.time||!param.point||param.point.x<0||param.point.y<0||param.point.x>el.clientWidth||param.point.y>el.clientHeight){hideHud();return}
+  const key=timeKey(param.time),r=byTime.get(key),bar=param.seriesData?.get(candle);
+  if(!r||!bar){hideHud();return}
+  const o=bar.open??n(r.open),h=bar.high??n(r.high),l=bar.low??n(r.low),c=bar.close??n(r.close),v=n(r.volume)||0;
+  const dir=c>=o?'hud-up':'hud-down',short=key.slice(5);
+  hud.innerHTML=`<div class="hud-meta"><span class="hud-date">${short}</span><span>거래량 ${fmt(v)}</span></div>
+   <div class="hud-line"><span>시 <span class="${dir}">${fmt(o)}</span></span><span>종 <span class="${dir}">${fmt(c)}</span></span></div>
+   <div class="hud-line"><span>고 <span class="hud-up">${fmt(h)}</span></span><span>저 <span class="hud-down">${fmt(l)}</span></span></div>`;
+  if(maLegend)maLegend.style.display='none';
+  hud.style.display='block';
+ });
+ if(valid.length>88)chart.timeScale().setVisibleLogicalRange({from:valid.length-88,to:valid.length-1});else chart.timeScale().fitContent();
+ resizeCharts([chart]);
+ return {chart,count:valid.length};
+}
+if(typeof LightweightCharts==='undefined'){document.querySelectorAll('.chart,.mini-chart').forEach(el=>el.innerHTML='<div class="empty">차트 라이브러리를 불러오지 못했습니다.</div>');return}
+renderMain(data.kospi||[]);
+const miniCharts=[
+ renderMini('kodex-200-chart',data.kodex_200||[],true),
+ renderMini('kodex-inverse-chart',data.kodex_inverse||[],true),
+ renderMini('nasdaq-chart',data.nasdaq||[],true)
+];
+syncMiniCharts(miniCharts);
+})();
+</script>
+</body>
+</html>
