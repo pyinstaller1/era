@@ -862,10 +862,18 @@ _HOGA_STANDALONE_ERROR = None
 
 @app.on_event("startup")
 def _start_standalone_collector():
-    """Render에서는 웹 접속자와 무관하게 호가 수집을 계속 실행한다."""
+    """Render 보조 수집 서버(2~10번)만 독립적으로 호가 수집을 실행한다."""
     global _HOGA_STANDALONE_THREAD
+
     if os.getenv("RENDER", "").strip().lower() != "true":
         return
+
+    # 1번은 웹사이트이므로 독립 수집기를 실행하지 않는다.
+    # 1번의 호가 수집은 웹 접속자 세션 관리 기능으로만 실행한다.
+    if SERVER_ID == 1:
+        print("[호가] 1번 서버: 독립 수집기 실행 제외", flush=True)
+        return
+
     if _HOGA_STANDALONE_THREAD is None or not _HOGA_STANDALONE_THREAD.is_alive():
         _HOGA_STANDALONE_THREAD = threading.Thread(
             target=run_continuous_hoga,
@@ -873,7 +881,7 @@ def _start_standalone_collector():
             daemon=True,
         )
         _HOGA_STANDALONE_THREAD.start()
-        print("[호가] Render 전용 수집 스레드 시작", flush=True)
+        print(f"[호가] Render {SERVER_ID}번 독립 수집 스레드 시작", flush=True)
 
 
 @app.get("/")
