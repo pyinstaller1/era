@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import json
+import os
 from pathlib import Path
 import time
 from typing import Iterable, Optional
@@ -9,6 +10,7 @@ import threading
 
 import requests
 from sqlalchemy import text
+from fastapi import FastAPI
 
 from key import CONFIG
 import db
@@ -18,6 +20,8 @@ import db
 # 호가 수집 설정
 # ============================================================
 ACCOUNT_ID = "hantu001"
+SERVER_ID = int(os.getenv("SERVER_ID", "1"))
+TOTAL_SERVERS = 3
 MAX_WORKERS = 10
 MAX_RETRIES = 5
 RETRY_DELAY = 1.5
@@ -213,8 +217,36 @@ def get_all_kospi_codes() -> list[str]:
 
 
 def initialize_account_assignments() -> list[str]:
-    """tb_kospi의 전체 종목을 한투1 단일 계좌 수집 대상으로 반환한다."""
-    return get_all_kospi_codes()
+    """PC는 전체 종목, Render는 SERVER_ID에 해당하는 종목 구간을 반환한다."""
+    all_codes = get_all_kospi_codes()
+
+    # Render 환경에서만 서버별로 분할한다. 로컬 PC는 항상 전체 종목을 수집한다.
+    is_render = os.getenv("RENDER", "").strip().lower() == "true"
+    if not is_render:
+        print(
+            f"[호가] 실행 환경: PC | 전체 {len(all_codes)}종목 수집",
+            flush=True,
+        )
+        return all_codes
+
+    if not 1 <= SERVER_ID <= TOTAL_SERVERS:
+        raise ValueError(
+            f"SERVER_ID는 1~{TOTAL_SERVERS} 범위여야 합니다: {SERVER_ID}"
+        )
+
+    # 정렬된 종목 목록을 서버별로 균등한 연속 구간으로 분할한다.
+    base_size, remainder = divmod(len(all_codes), TOTAL_SERVERS)
+    start = (SERVER_ID - 1) * base_size + min(SERVER_ID - 1, remainder)
+    size = base_size + (1 if SERVER_ID <= remainder else 0)
+    assigned_codes = all_codes[start:start + size]
+
+    print(
+        f"[호가] 실행 환경: Render | 서버 {SERVER_ID}/{TOTAL_SERVERS} 담당 종목 "
+        f"{len(assigned_codes)}개 (전체 {len(all_codes)}개, "
+        f"목록 순번 {start + 1}~{start + len(assigned_codes)})",
+        flush=True,
+    )
+    return assigned_codes
 
 
 def set_hoga(
@@ -354,14 +386,18 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
 
 
 def run_continuous_hoga(stop_event=None) -> None:
-    """한투1 단일 계좌로 전체 종목을 10개 병렬 수집한다."""
+    """한투1 단일 계좌로 서버별 담당 종목을 10개 병렬 수집한다."""
     print(f"[{now_str()}] [호가] run_continuous_hoga 진입", flush=True)
     codes = initialize_account_assignments()
 
     print("=" * 72)
     print("한투1 단일 계좌 호가 반복 수집")
-    print(f"{ACCOUNT_ID}: {len(codes)}종목")
-    print(f"병렬 수: {MAX_WORKERS} / 전체 최대 {MAX_WORKERS}")
+    if os.getenv("RENDER", "").strip().lower() == "true":
+        print(f"실행 환경: Render | 서버: {SERVER_ID}/{TOTAL_SERVERS}")
+    else:
+        print("실행 환경: PC | 전체 종목 수집")
+    print(f"{ACCOUNT_ID}: 담당 {len(codes)}종목")
+    print(f"병렬 수: {MAX_WORKERS} / 서버 최대 {MAX_WORKERS}")
     print("=" * 72)
 
     collect_account_forever(ACCOUNT_ID, codes, stop_event)
@@ -429,8 +465,7 @@ def start_hoga_client(client_id: str) -> dict:
             _HOGA_INITIAL_DONE = set()
             _HOGA_INITIAL_COMPLETE = False
             _HOGA_FIRST_DB_SAVED = False
-            # 새 수집 세션의 첫 접속에서만 tb_hoga 행을 비운다. 배분 테이블은 유지한다.
-            db.delete_tb_hoga()
+            # 여러 Render 서비스가 tb_hoga를 공유하므로 시작 시 전체 행을 삭제하지 않는다.
             _HOGA_STOP_EVENT = threading.Event()
             event = _HOGA_STOP_EVENT
             _HOGA_WORKER_THREAD = threading.Thread(
@@ -653,5 +688,44 @@ def run_test(
     print("-" * 92)
 
 
+# Render Web Service는 HTTP 포트를 열어야 하므로, 자동매매 사이트 대신
+# 호가 수집 상태만 확인할 수 있는 최소 상태 확인용 앱을 제공한다.
+app = FastAPI(title="Hoga Collector", docs_url=None, redoc_url=None)
+_HOGA_STANDALONE_THREAD = None
+_HOGA_STANDALONE_ERROR = None
+
+
+@app.on_event("startup")
+def _start_standalone_collector():
+    """Render에서는 웹 접속자와 무관하게 호가 수집을 계속 실행한다."""
+    global _HOGA_STANDALONE_THREAD
+    if os.getenv("RENDER", "").strip().lower() != "true":
+        return
+    if _HOGA_STANDALONE_THREAD is None or not _HOGA_STANDALONE_THREAD.is_alive():
+        _HOGA_STANDALONE_THREAD = threading.Thread(
+            target=run_continuous_hoga,
+            name="hoga-collector",
+            daemon=True,
+        )
+        _HOGA_STANDALONE_THREAD.start()
+        print("[호가] Render 전용 수집 스레드 시작", flush=True)
+
+
+@app.get("/")
+def hoga_worker_status():
+    """자동매매 화면이 아닌 호가 수집 서비스 상태만 반환한다."""
+    thread = _HOGA_STANDALONE_THREAD
+    return {
+        "service": "hoga-collector",
+        "environment": "Render" if os.getenv("RENDER", "").strip().lower() == "true" else "PC",
+        "collector_thread_alive": bool(thread and thread.is_alive()),
+        "server_id": SERVER_ID if os.getenv("RENDER", "").strip().lower() == "true" else None,
+    }
+
+
 if __name__ == "__main__":
-    run_continuous_hoga()
+    if os.getenv("RENDER", "").strip().lower() == "true":
+        import uvicorn
+        uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "10000")))
+    else:
+        run_continuous_hoga()
