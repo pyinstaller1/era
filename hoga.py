@@ -43,6 +43,8 @@ HOGA_PATH = "/uapi/domestic-stock/v1/quotations/inquire-asking-price-exp-ccn"
 TR_ID = "FHKST01010200"
 
 _TOKEN_CACHE = {}
+_TOKEN_TABLE_READY = False
+_TOKEN_TABLE_LOCK = threading.Lock()
 
 # 웹 호가 화면 접속자 기준 반복 수집 제어 (현재 Render 단일 인스턴스 기준)
 _HOGA_SESSION_LOCK = threading.RLock()
@@ -136,60 +138,134 @@ def get_account_config(account_id: str) -> dict:
     return CONFIG[account_id]
 
 
+def _ensure_shared_token_table() -> None:
+    """모든 Render 수집 서버가 함께 사용하는 토큰 저장 테이블을 보장한다."""
+    global _TOKEN_TABLE_READY
+    if _TOKEN_TABLE_READY:
+        return
+    with _TOKEN_TABLE_LOCK:
+        if _TOKEN_TABLE_READY:
+            return
+        with db.engine.begin() as conn:
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS tb_api_token (
+                    account_id TEXT PRIMARY KEY,
+                    access_token TEXT NOT NULL,
+                    expires_at BIGINT NOT NULL,
+                    updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+                )
+            """))
+        _TOKEN_TABLE_READY = True
+
+
+def _read_shared_token(account_id: str):
+    with db.engine.connect() as conn:
+        row = conn.execute(
+            text("""
+                SELECT access_token, expires_at
+                FROM tb_api_token
+                WHERE account_id = :account_id
+            """),
+            {"account_id": account_id},
+        ).mappings().first()
+    if row and row["access_token"] and time.time() < int(row["expires_at"]) - 120:
+        return row["access_token"]
+    return None
+
+
 def get_token(account_id: str, stop_event=None) -> str:
-    cached = _TOKEN_CACHE.get(account_id)
-    if cached:
-        return cached
+    """1번 서버만 토큰을 발급하고, 2~10번 서버는 PostgreSQL 공유 토큰만 사용한다."""
+    _ensure_shared_token_table()
+
+    # 매 수집 회차마다 DB를 확인해 1번 서버가 갱신한 토큰을 다른 서버도 반영한다.
+    shared_token = _read_shared_token(account_id)
+    if shared_token:
+        _TOKEN_CACHE[account_id] = shared_token
+        return shared_token
+
+    # 보조 서버는 절대로 한국투자증권 토큰 발급 API를 호출하지 않는다.
+    if os.getenv("RENDER", "").strip().lower() == "true" and SERVER_ID != 1:
+        print(f"[{now_str()}] [{account_id}] 1번 서버의 공유 토큰 대기", flush=True)
+        while True:
+            if stop_event is not None and stop_event.is_set():
+                raise RuntimeError(f"{account_id} 공유 토큰 대기 중지 요청")
+            shared_token = _read_shared_token(account_id)
+            if shared_token:
+                _TOKEN_CACHE[account_id] = shared_token
+                return shared_token
+            if stop_event is not None:
+                if stop_event.wait(3):
+                    raise RuntimeError(f"{account_id} 공유 토큰 대기 중지 요청")
+            else:
+                time.sleep(3)
 
     config = get_account_config(account_id)
-    token_file = Path(f"token_{account_id}.json")
-    if token_file.exists():
-        try:
-            saved = json.loads(token_file.read_text(encoding="utf-8"))
-            if saved.get("access_token") and time.time() < saved.get("expires_at", 0) - 60:
-                _TOKEN_CACHE[account_id] = saved["access_token"]
-                return _TOKEN_CACHE[account_id]
-        except (OSError, ValueError, TypeError):
-            pass
+    _ensure_shared_token_table()
 
-    while True:
-        if stop_event is not None and stop_event.is_set():
-            raise RuntimeError(f"{account_id} 토큰 발급 재시도 중지 요청")
-        try:
-            response = requests.post(
-                config["URL"].rstrip("/") + "/oauth2/tokenP",
-                json={
-                    "grant_type": "client_credentials",
-                    "appkey": config["APP_KEY"],
-                    "appsecret": config["APP_SECRET"],
+    # PostgreSQL advisory lock으로 1번 서버 내 중복 발급도 방지한다.
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+            {"lock_key": f"kis_access_token:{account_id}"},
+        )
+        row = conn.execute(
+            text("""
+                SELECT access_token, expires_at
+                FROM tb_api_token
+                WHERE account_id = :account_id
+            """),
+            {"account_id": account_id},
+        ).mappings().first()
+        if row and row["access_token"] and time.time() < int(row["expires_at"]) - 120:
+            token = row["access_token"]
+        else:
+            while True:
+                if stop_event is not None and stop_event.is_set():
+                    raise RuntimeError(f"{account_id} 토큰 발급 중지 요청")
+                try:
+                    response = requests.post(
+                        config["URL"].rstrip("/") + "/oauth2/tokenP",
+                        json={
+                            "grant_type": "client_credentials",
+                            "appkey": config["APP_KEY"],
+                            "appsecret": config["APP_SECRET"],
+                        },
+                        timeout=30,
+                    )
+                    response.raise_for_status()
+                    break
+                except requests.exceptions.HTTPError as exc:
+                    status_code = exc.response.status_code if exc.response is not None else None
+                    if status_code != 403:
+                        raise
+                    print(f"[{now_str()}] [{account_id}] 토큰 발급 403 오류: 10초 후 재시도", flush=True)
+                    if stop_event is not None:
+                        if stop_event.wait(10):
+                            raise RuntimeError(f"{account_id} 토큰 발급 재시도 중지 요청")
+                    else:
+                        time.sleep(10)
+
+            data = response.json()
+            token = data["access_token"]
+            expires_at = int(time.time()) + int(data.get("expires_in", 86400))
+            conn.execute(
+                text("""
+                    INSERT INTO tb_api_token (account_id, access_token, expires_at, updated_at)
+                    VALUES (:account_id, :access_token, :expires_at, NOW())
+                    ON CONFLICT (account_id) DO UPDATE SET
+                        access_token = EXCLUDED.access_token,
+                        expires_at = EXCLUDED.expires_at,
+                        updated_at = NOW()
+                """),
+                {
+                    "account_id": account_id,
+                    "access_token": token,
+                    "expires_at": expires_at,
                 },
-                timeout=30,
             )
-            response.raise_for_status()
-            break
-        except requests.exceptions.HTTPError as exc:
-            status_code = exc.response.status_code if exc.response is not None else None
-            if status_code != 403:
-                raise
-            print(f"[{now_str()}] [{account_id}] 토큰 발급 403 오류: 10초 후 재시도", flush=True)
-            if stop_event is not None:
-                if stop_event.wait(10):
-                    raise RuntimeError(f"{account_id} 토큰 발급 재시도 중지 요청")
-            else:
-                time.sleep(10)
-    data = response.json()
-    token = data["access_token"]
-    expires_in = int(data.get("expires_in", 86400))
+            print(f"[{now_str()}] [{account_id}] 공유 토큰 발급 및 PostgreSQL 저장 완료", flush=True)
 
-    token_file.write_text(
-        json.dumps(
-            {"access_token": token, "expires_at": time.time() + expires_in},
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
     _TOKEN_CACHE[account_id] = token
-    print(f"[{account_id}] 토큰 발급 완료")
     return token
 
 
