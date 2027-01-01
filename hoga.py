@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+from zoneinfo import ZoneInfo
 import json
 from pathlib import Path
 import time
@@ -16,14 +17,12 @@ import db
 # ============================================================
 # 호가 수집 설정
 # ============================================================
-ACCOUNT_IDS = ("hantu001", "hantu002")
-MAX_WORKERS = 3
+ACCOUNT_ID = "hantu001"
+MAX_WORKERS = 10
 MAX_RETRIES = 5
 RETRY_DELAY = 1.5
 REQUEST_TIMEOUT = 10.0
 
-# 최초 1회 배분 결과를 영구 보관하는 테이블
-ASSIGNMENT_TABLE = "tb_hoga_account_map"
 
 REFRESH_HOGA = True
 BATCH_SIZE = 300
@@ -73,41 +72,19 @@ def get_account_config(account_id: str) -> dict:
     return CONFIG[account_id]
 
 
-def _get_jwt_exp(token: str) -> Optional[float]:
-    """JWT payload의 exp(Unix timestamp)를 읽는다. 서명 검증 용도가 아니다."""
-    try:
-        import base64
-
-        payload_part = token.split(".")[1]
-        payload_part += "=" * (-len(payload_part) % 4)
-        payload = json.loads(base64.urlsafe_b64decode(payload_part).decode("utf-8"))
-        exp = payload.get("exp")
-        return float(exp) if exp is not None else None
-    except (IndexError, ValueError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
-        return None
-
-
 def get_token(account_id: str, stop_event=None) -> str:
-    now = time.time()
-
-    # 메모리 캐시도 JWT 내부 만료 시각을 기준으로 검사한다.
     cached = _TOKEN_CACHE.get(account_id)
     if cached:
-        cached_exp = _get_jwt_exp(cached)
-        if cached_exp is not None and now < cached_exp - 60:
-            return cached
-        _TOKEN_CACHE.pop(account_id, None)
+        return cached
 
     config = get_account_config(account_id)
     token_file = Path(f"token_{account_id}.json")
     if token_file.exists():
         try:
             saved = json.loads(token_file.read_text(encoding="utf-8"))
-            saved_token = saved.get("access_token")
-            jwt_exp = _get_jwt_exp(saved_token) if saved_token else None
-            if saved_token and jwt_exp is not None and now < jwt_exp - 60:
-                _TOKEN_CACHE[account_id] = saved_token
-                return saved_token
+            if saved.get("access_token") and time.time() < saved.get("expires_at", 0) - 60:
+                _TOKEN_CACHE[account_id] = saved["access_token"]
+                return _TOKEN_CACHE[account_id]
         except (OSError, ValueError, TypeError):
             pass
 
@@ -136,16 +113,13 @@ def get_token(account_id: str, stop_event=None) -> str:
                     raise RuntimeError(f"{account_id} 토큰 발급 재시도 중지 요청")
             else:
                 time.sleep(10)
-
     data = response.json()
     token = data["access_token"]
-    jwt_exp = _get_jwt_exp(token)
-    if jwt_exp is None:
-        raise RuntimeError(f"{account_id} 발급 토큰의 JWT 만료 시각(exp)을 확인할 수 없습니다.")
+    expires_in = int(data.get("expires_in", 86400))
 
     token_file.write_text(
         json.dumps(
-            {"access_token": token, "expires_at": jwt_exp},
+            {"access_token": token, "expires_at": time.time() + expires_in},
             ensure_ascii=False,
         ),
         encoding="utf-8",
@@ -185,7 +159,7 @@ def fetch_single_hoga(code: str, token: str, account_id: str) -> dict:
     if not output:
         raise ValueError(f"빈 output1 응답 [{code}]")
 
-    record = {"code": code, "updated_at": datetime.now()}
+    record = {"code": code, "updated_at": datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)}
     for level in range(1, 11):
         record[f"offer{level}"] = _to_int(output.get(f"askp{level}"))
         record[f"bid{level}"] = _to_int(output.get(f"bidp{level}"))
@@ -238,83 +212,14 @@ def get_all_kospi_codes() -> list[str]:
     return [str(code).strip() for code in rows if code]
 
 
-def initialize_account_assignments() -> dict[str, list[str]]:
-    """
-    최초 실행 시 전체 종목을 두 계좌에 절반씩 배정한다.
-    배정 테이블에 데이터가 생긴 뒤에는 tb_kospi를 다시 분할하지 않는다.
-    """
-    with db.engine.begin() as conn:
-        conn.execute(text(f"""
-            CREATE TABLE IF NOT EXISTS {ASSIGNMENT_TABLE} (
-                code VARCHAR(20) PRIMARY KEY,
-                account_id VARCHAR(32) NOT NULL,
-                assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-        """))
-
-        existing = conn.execute(
-            text(f"SELECT COUNT(*) FROM {ASSIGNMENT_TABLE}")
-        ).scalar() or 0
-
-        if existing == 0:
-            codes = get_all_kospi_codes()
-            account_count = len(ACCOUNT_IDS)
-            assignments = []
-            for index, code in enumerate(codes):
-                account_id = ACCOUNT_IDS[min(index * account_count // max(len(codes), 1), account_count - 1)]
-                assignments.append({"code": code, "account_id": account_id})
-
-            if assignments:
-                conn.execute(
-                    text(f"""
-                        INSERT INTO {ASSIGNMENT_TABLE} (code, account_id)
-                        VALUES (:code, :account_id)
-                        ON CONFLICT (code) DO NOTHING
-                    """),
-                    assignments,
-                )
-            print(
-                f"[{now_str()}] 최초 종목 배분 완료: "
-                f"{len(codes)}종목"
-            )
-
-        # 현재 설정된 계좌 수에 맞춰 기존 배분도 다시 균등하게 나눈다.
-        # 이전에 한 계좌로 통합했더라도 두 계좌를 다시 사용하면 양쪽에 재배분한다.
-        assigned_codes = conn.execute(
-            text(f"SELECT code FROM {ASSIGNMENT_TABLE} ORDER BY code")
-        ).scalars().all()
-        if assigned_codes:
-            account_count = len(ACCOUNT_IDS)
-            reassigned = []
-            total_codes = len(assigned_codes)
-            for index, code in enumerate(assigned_codes):
-                account_index = min(index * account_count // total_codes, account_count - 1)
-                reassigned.append({"code": code, "account_id": ACCOUNT_IDS[account_index]})
-            conn.execute(
-                text(f"UPDATE {ASSIGNMENT_TABLE} SET account_id = :account_id WHERE code = :code"),
-                reassigned,
-            )
-
-    result = {}
-    with db.engine.connect() as conn:
-        for account_id in ACCOUNT_IDS:
-            rows = conn.execute(
-                text(f"""
-                    SELECT code
-                    FROM {ASSIGNMENT_TABLE}
-                    WHERE account_id = :account_id
-                    ORDER BY code
-                """),
-                {"account_id": account_id},
-            ).scalars().all()
-            result[account_id] = [str(code).strip() for code in rows]
-
-    return result
+def initialize_account_assignments() -> list[str]:
+    """tb_kospi의 전체 종목을 한투1 단일 계좌 수집 대상으로 반환한다."""
+    return get_all_kospi_codes()
 
 
 def set_hoga(
     codes: Optional[Iterable[str]] = None,
-    account_id: str = "hantu001",
+    account_id: str = ACCOUNT_ID,
     max_workers: int = MAX_WORKERS,
     max_retries: int = MAX_RETRIES,
     retry_delay: float = RETRY_DELAY,
@@ -444,33 +349,22 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
             global _HOGA_INITIAL_COMPLETE
             with _HOGA_SESSION_LOCK:
                 _HOGA_INITIAL_DONE.add(account_id)
-                if all(account in _HOGA_INITIAL_DONE for account in ACCOUNT_IDS):
-                    _HOGA_INITIAL_COMPLETE = True
-                    print(f"[{now_str()}] [호가] 최초 전체 수집 완료", flush=True)
+                _HOGA_INITIAL_COMPLETE = True
+                print(f"[{now_str()}] [호가] 최초 전체 수집 완료", flush=True)
 
 
 def run_continuous_hoga(stop_event=None) -> None:
-    """최초 1회 배분 후 두 계좌가 각자 담당 종목을 반복 수집."""
+    """한투1 단일 계좌로 전체 종목을 10개 병렬 수집한다."""
     print(f"[{now_str()}] [호가] run_continuous_hoga 진입", flush=True)
-    assignments = initialize_account_assignments()
+    codes = initialize_account_assignments()
 
     print("=" * 72)
-    print("계좌별 고정 종목 호가 반복 수집")
-    for account_id in ACCOUNT_IDS:
-        print(f"{account_id}: {len(assignments[account_id])}종목")
-    print(f"계좌별 병렬 수: {MAX_WORKERS} / 전체 최대 {MAX_WORKERS * len(ACCOUNT_IDS)}")
+    print("한투1 단일 계좌 호가 반복 수집")
+    print(f"{ACCOUNT_ID}: {len(codes)}종목")
+    print(f"병렬 수: {MAX_WORKERS} / 전체 최대 {MAX_WORKERS}")
     print("=" * 72)
 
-    with ThreadPoolExecutor(max_workers=len(ACCOUNT_IDS)) as executor:
-        futures = [
-            executor.submit(collect_account_forever, account_id, assignments[account_id], stop_event)
-            for account_id in ACCOUNT_IDS
-        ]
-        for future in as_completed(futures):
-            try:
-                future.result()
-            except Exception as exc:
-                print(f"계좌 수집 작업 중단: {exc}")
+    collect_account_forever(ACCOUNT_ID, codes, stop_event)
 
 
 def _hoga_watchdog() -> None:
@@ -589,7 +483,7 @@ def collect_batches(
             break
         set_hoga(
             codes=chunk,
-            account_id="hantu001",
+            account_id=ACCOUNT_ID,
             max_workers=max_workers,
             max_retries=max_retries,
             retry_delay=retry_delay,
