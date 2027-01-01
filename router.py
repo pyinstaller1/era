@@ -1757,7 +1757,18 @@ async def api_hoga_session_heartbeat(request: Request):
 @router.post("/api/hoga/session/stop")
 async def api_hoga_session_stop(request: Request):
     payload = await _read_payload(request)
-    return hoga.release_hoga_client(payload.get("client_id"))
+    client_id = str(payload.get("client_id") or "").strip()
+    print(
+        f"[호가] 세션 종료 요청 수신 | client_id={client_id!r}",
+        flush=True,
+    )
+    result = hoga.release_hoga_client(client_id)
+    print(
+        f"[호가] 세션 종료 요청 처리 완료 | client_id={client_id!r} "
+        f"| clients={result.get('clients')}",
+        flush=True,
+    )
+    return result
 
 
 @router.get("/st_hoga", response_class=HTMLResponse)

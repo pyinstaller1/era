@@ -661,10 +661,20 @@ def release_hoga_client(client_id: str) -> dict:
     global _HOGA_EMPTY_SINCE
     client_id = str(client_id or "").strip()
     with _HOGA_SESSION_LOCK:
+        existed = client_id in _HOGA_CLIENTS
+        clients_before = len(_HOGA_CLIENTS)
         _HOGA_CLIENTS.pop(client_id, None)
+        print(
+            f"[호가] 세션 해제 처리 | client_id={client_id!r} "
+            f"| registered={existed} | clients_before={clients_before} "
+            f"| clients_after={len(_HOGA_CLIENTS)}",
+            flush=True,
+        )
         if not _HOGA_CLIENTS and _HOGA_STOP_EVENT is not None and _HOGA_EMPTY_SINCE is None:
             _HOGA_EMPTY_SINCE = time.monotonic()
             print("[호가] 마지막 접속자 이탈: 30분 유예 시작", flush=True)
+        elif not _HOGA_CLIENTS and _HOGA_STOP_EVENT is None:
+            print("[호가] 세션 해제 완료: 실행 중인 세션 수집 워커 없음", flush=True)
         return {"success": True, "clients": len(_HOGA_CLIENTS), "grace_period_seconds": 1800}
 
 
