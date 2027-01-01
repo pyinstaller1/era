@@ -56,6 +56,61 @@ _HOGA_INITIAL_DONE = set()
 _HOGA_INITIAL_COMPLETE = False
 _HOGA_FIRST_DB_SAVED = False
 
+# 메인 era(SERVER_ID=1)가 Render API로 보조 수집 서비스 era2~era5를 제어한다.
+RENDER_API_BASE = "https://api.render.com/v1"
+RENDER_COLLECTOR_SERVICE_IDS = {
+    "era2": "srv-dcrl5qom7kps739oa5rg",
+    "era3": "srv-dcrmt42vcj2c73fqdbn0",
+    "era4": "srv-dcrndngm7kps73a02lig",
+    "era5": "srv-dcrneivb9u1s73b5v7hg",
+}
+
+
+def _control_render_collectors(action: str) -> None:
+    """메인 era만 Render API로 era2~era5를 재개하거나 중지한다."""
+    if os.getenv("RENDER", "").strip().lower() != "true" or SERVER_ID != 1:
+        return
+
+    api_key = os.getenv("RENDER_API_KEY", "").strip()
+    if not api_key:
+        print("[호가] RENDER_API_KEY 환경변수가 없어 보조 서비스 제어를 건너뜁니다.", flush=True)
+        return
+
+    if action not in ("resume", "suspend"):
+        raise ValueError(f"지원하지 않는 Render 서비스 동작: {action}")
+
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json",
+    }
+    for service_name, service_id in RENDER_COLLECTOR_SERVICE_IDS.items():
+        url = f"{RENDER_API_BASE}/services/{service_id}/{action}"
+        try:
+            response = requests.post(url, headers=headers, timeout=20)
+            if response.status_code in (200, 202):
+                print(f"[호가] Render {service_name} {action} 요청 성공 ({response.status_code})", flush=True)
+            elif response.status_code == 409:
+                print(f"[호가] Render {service_name}: 현재 상태로 인해 {action} 요청이 충돌했습니다.", flush=True)
+            else:
+                detail = (response.text or "")[:500]
+                print(
+                    f"[호가] Render {service_name} {action} 실패 "
+                    f"({response.status_code}): {detail}",
+                    flush=True,
+                )
+        except requests.RequestException as exc:
+            print(f"[호가] Render {service_name} {action} 통신 오류: {exc}", flush=True)
+
+
+def _start_render_collectors_control(action: str) -> None:
+    """Render API 호출이 웹 요청이나 수집 워커를 막지 않도록 별도 스레드에서 실행."""
+    threading.Thread(
+        target=_control_render_collectors,
+        args=(action,),
+        daemon=True,
+        name=f"render-collectors-{action}",
+    ).start()
+
 
 def now_str() -> str:
     return datetime.now().strftime("%H:%M:%S.%f")[:-3]
@@ -466,6 +521,10 @@ def _run_hoga_session(event) -> None:
                     )
                     _HOGA_WORKER_THREAD.start()
                     print("[호가] 재접속자 확인: 반복 수집 재시작")
+                elif event.is_set():
+                    # 마지막 사용자 이탈 후 로컬 수집이 완전히 끝난 뒤 보조 서비스도 중지한다.
+                    _start_render_collectors_control("suspend")
+                    print("[호가] 보조 수집 서비스 era2~era5 중지 요청", flush=True)
 
 def start_hoga_client(client_id: str) -> dict:
     """첫 화면 접속이면 호가 데이터 초기화 후 수집 시작. 추가 접속은 유지."""
@@ -496,6 +555,8 @@ def start_hoga_client(client_id: str) -> dict:
             )
             _HOGA_WORKER_THREAD.start()
             print("[호가] 첫 접속: DB 초기화 및 반복 수집 시작", flush=True)
+            # era2~era5는 첫 사용자 접속 때 재개한다. era 메인 웹 서버는 중지하지 않는다.
+            _start_render_collectors_control("resume")
         return {"success": True, "clients": len(_HOGA_CLIENTS), "new_session": new_session}
 
 def hoga_session_status() -> dict:
