@@ -440,13 +440,22 @@
         if (stopped) return;
         stopped = true;
         if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
+
         const payload = new Blob(
             [JSON.stringify({ client_id: clientId })],
             { type: 'application/json' }
         );
+
         if (navigator.sendBeacon) {
-            navigator.sendBeacon('/api/hoga/session/stop', payload);
+            const queued = navigator.sendBeacon('/api/hoga/session/stop', payload);
+            console.info(
+                '[호가 세션] 화면 이탈 감지 | 종료 요청 전송 시도',
+                { client_id: clientId, sendBeaconQueued: queued }
+            );
         } else {
+            console.info('[호가 세션] 화면 이탈 감지 | fetch 종료 요청 시도', {
+                client_id: clientId
+            });
             postSession('/api/hoga/session/stop', true);
         }
     }
