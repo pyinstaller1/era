@@ -21,8 +21,8 @@ import db
 # ============================================================
 ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "1"))
-TOTAL_SERVERS = 5
-MAX_WORKERS = 30
+TOTAL_SERVERS = 10
+MAX_WORKERS = 20
 MAX_RETRIES = 5
 RETRY_DELAY = 1.5
 REQUEST_TIMEOUT = 10.0
@@ -63,6 +63,11 @@ RENDER_COLLECTOR_SERVICE_IDS = {
     "era3": "srv-dcrmt42vcj2c73fqdbn0",
     "era4": "srv-dcrndngm7kps73a02lig",
     "era5": "srv-dcrneivb9u1s73b5v7hg",
+    "era6": "srv-dcrnnbflot8c73fpt5i0",
+    "era7": "srv-dcrr5grl550s73bn1vn0",
+    "era8": "srv-dcrr7b7b9u1s73biad8g",
+    "era9": "srv-dcrr8fijnfac739qqcig",
+    "era10": "srv-dcrr92qjnfac739qsu00",
 }
 
 
