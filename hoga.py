@@ -21,7 +21,7 @@ import db
 # ============================================================
 ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "1"))
-TOTAL_SERVERS = 3
+TOTAL_SERVERS = 5
 MAX_WORKERS = 30
 MAX_RETRIES = 5
 RETRY_DELAY = 1.5
