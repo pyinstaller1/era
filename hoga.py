@@ -22,7 +22,7 @@ import db
 ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "1"))
 TOTAL_SERVERS = 3
-MAX_WORKERS = 10
+MAX_WORKERS = 30
 MAX_RETRIES = 5
 RETRY_DELAY = 1.5
 REQUEST_TIMEOUT = 10.0
@@ -256,6 +256,8 @@ def set_hoga(
     max_retries: int = MAX_RETRIES,
     retry_delay: float = RETRY_DELAY,
     stop_event=None,
+    progress_start: int = 1,
+    global_total: Optional[int] = None,
 ) -> dict:
     """담당 종목 조회. 성공 건은 매 차수 즉시 저장하고 실패 건만 재시도."""
     target_codes = (
@@ -305,9 +307,16 @@ def set_hoga(
                     print(f"[{account_id}] 조회 실패 [{code}]: {exc}")
 
                 if completed % 25 == 0 or completed == len(future_to_code):
+                    assigned_end = progress_start + len(target_codes) - 1
+                    global_range = (
+                        f"전체 순번 {progress_start}~{assigned_end}/{global_total}"
+                        if global_total is not None
+                        else f"전체 순번 {progress_start}~{assigned_end}"
+                    )
                     print(
                         f"[{account_id}] 진행 {completed}/{len(future_to_code)} "
-                        f"(성공 {len(succeeded)}, 실패 {len(failed)})"
+                        f"({global_range}, 성공 {len(succeeded)}, 실패 {len(failed)})",
+                        flush=True,
                     )
 
         # 해당 차수 성공 건을 먼저 저장하고, 실패 건만 다음 차수로 넘긴다.
@@ -358,6 +367,18 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
         f"{len(codes)}종목, workers={MAX_WORKERS}"
     )
 
+    all_codes = get_all_kospi_codes()
+    global_total = len(all_codes)
+    try:
+        progress_start = all_codes.index(codes[0]) + 1
+    except ValueError:
+        progress_start = 1
+    assigned_end = progress_start + len(codes) - 1
+    print(
+        f"[{account_id}] 담당 구간: 전체 순번 {progress_start}~{assigned_end}/{global_total}",
+        flush=True,
+    )
+
     cycle = 0
     while stop_event is None or not stop_event.is_set():
         cycle += 1
@@ -369,6 +390,8 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
             max_retries=MAX_RETRIES,
             retry_delay=RETRY_DELAY,
             stop_event=stop_event,
+            progress_start=progress_start,
+            global_total=global_total,
         )
         elapsed = time.perf_counter() - started
         print(
