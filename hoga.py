@@ -62,9 +62,7 @@ _HOGA_INITIAL_COMPLETE = False
 _HOGA_FIRST_DB_SAVED = False
 _HOGA_MAIN_SESSION_ACTIVE = False
 
-# Neon 메인 서버가 별도 Render 계정의 5개 Workspace에 있는 "era" 서비스를 제어한다.
-# RENDER_API_KEY에는 보조 서버 계정의 5개 Workspace를 조회/제어할 수 있는
-# 클래식 Render API 키 하나를 설정한다. 서비스 ID는 API에서 동적으로 조회한다.
+# Neon 메인 서버가 보조 Render 계정의 5개 Workspace를 각각 별도 API 키로 제어한다.
 RENDER_API_BASE = "https://api.render.com/v1"
 
 
@@ -149,46 +147,66 @@ def _find_render_era_services(headers: dict) -> list[dict]:
 
 
 def _control_render_collectors(action: str) -> bool:
-    """Neon 메인 서버가 보조 Render 계정의 era 서비스 5개를 API 키 하나로 제어한다."""
+    """Workspace별 API 키로 보조 Render 계정의 era 서비스 5개를 제어한다."""
     if not HOGA_MAIN_SERVER:
         return False
     if action not in ("resume", "suspend"):
         raise ValueError(f"지원하지 않는 Render 서비스 동작: {action}")
 
-    # 이 키는 Neon 계정 키가 아니라, 보조 서버 5개 Workspace에 접근 가능한
-    # 보조 Render 계정의 클래식 API 키다.
-    api_key = os.getenv("RENDER_API_KEY", "").strip()
-    if not api_key:
-        print("[호가] 보조 Render 계정의 RENDER_API_KEY 환경변수가 없습니다.", flush=True)
+    # 각 API 키는 해당 Workspace의 서비스만 조회·제어할 수 있다.
+    workspace_services = []
+    all_services_found = True
+
+    for server_id in range(1, TOTAL_SERVERS + 1):
+        env_name = f"ERA{server_id:02d}_RENDER_API_KEY"
+        api_key = os.getenv(env_name, "").strip()
+        if not api_key:
+            print(f"[호가] {env_name} 환경변수가 없습니다.", flush=True)
+            all_services_found = False
+            continue
+
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Accept": "application/json",
+        }
+        try:
+            services = _find_render_era_services(headers)
+        except requests.RequestException as exc:
+            print(
+                f"[호가] 보조 서버 {server_id} Render 서비스 목록 조회 실패: {exc}",
+                flush=True,
+            )
+            all_services_found = False
+            continue
+        except (ValueError, TypeError, KeyError) as exc:
+            print(
+                f"[호가] 보조 서버 {server_id} Render 서비스 목록 응답 오류: {exc}",
+                flush=True,
+            )
+            all_services_found = False
+            continue
+
+        if len(services) != 1:
+            print(
+                f"[호가] 보조 서버 {server_id}: 서비스명 'era'가 "
+                f"{len(services)}개 조회됨 (기대값 1개).",
+                flush=True,
+            )
+            all_services_found = False
+            continue
+
+        workspace_services.append((server_id, services[0], headers))
+
+    # 재개는 5개 Workspace의 서비스가 모두 확인된 경우에만 실행한다.
+    if action == "resume" and not all_services_found:
         return False
 
-    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
-    try:
-        services = _find_render_era_services(headers)
-    except requests.RequestException as exc:
-        print(f"[호가] 보조 Render 서비스 목록 조회 실패: {exc}", flush=True)
-        return False
-    except (ValueError, TypeError, KeyError) as exc:
-        print(f"[호가] 보조 Render 서비스 목록 응답 오류: {exc}", flush=True)
-        return False
-
-    all_services_found = len(services) == TOTAL_SERVERS
-    if not all_services_found:
-        print(
-            f"[호가] 보조 Render 계정에서 서비스명 'era'가 {len(services)}개 조회됨 "
-            f"(기대값 {TOTAL_SERVERS}개). API 키의 Workspace 접근 범위를 확인해야 합니다.",
-            flush=True,
-        )
-        # 시작은 5개가 모두 확인된 경우에만 수행해 일부 서버만 켜지는 것을 막는다.
-        if action == "resume":
-            return False
-
-    if not services:
+    if not workspace_services:
         print("[호가] 제어할 보조 Render 서비스 'era'가 없습니다.", flush=True)
         return False
 
     all_requests_succeeded = True
-    for service in services:
+    for server_id, service, headers in workspace_services:
         service_id = service["id"]
         owner_id = service.get("ownerId") or service.get("owner_id") or "workspace 미확인"
         try:
@@ -197,29 +215,27 @@ def _control_render_collectors(action: str) -> bool:
                 headers=headers,
                 timeout=20,
             )
-            if response.status_code in (200, 202):
+            if response.status_code in (200, 202, 409):
                 print(
-                    f"[호가] 보조 서비스 era (Workspace {owner_id}) {action} 요청 성공 "
+                    f"[호가] 보조 서버 {server_id} 서비스 era "
+                    f"(Workspace {owner_id}) {action} 응답 "
                     f"({response.status_code})",
-                    flush=True,
-                )
-            elif response.status_code == 409:
-                print(
-                    f"[호가] 보조 서비스 era (Workspace {owner_id}): 이미 해당 상태 "
-                    f"또는 요청 충돌 (409)",
                     flush=True,
                 )
             else:
                 all_requests_succeeded = False
                 detail = (response.text or "")[:300]
                 print(
-                    f"[호가] 보조 서비스 era (Workspace {owner_id}) {action} 실패 "
+                    f"[호가] 보조 서버 {server_id} 서비스 era {action} 실패 "
                     f"({response.status_code}): {detail}",
                     flush=True,
                 )
         except requests.RequestException as exc:
             all_requests_succeeded = False
-            print(f"[호가] 보조 서비스 era (Workspace {owner_id}) {action} API 오류: {exc}", flush=True)
+            print(
+                f"[호가] 보조 서버 {server_id} 서비스 era {action} API 오류: {exc}",
+                flush=True,
+            )
 
     return all_services_found and all_requests_succeeded
 
