@@ -60,13 +60,10 @@ _HOGA_INITIAL_COMPLETE = False
 _HOGA_FIRST_DB_SAVED = False
 _HOGA_MAIN_SESSION_ACTIVE = False
 
-# Neon 메인 서버가 Render의 5개 Workspace에 있는 서비스명 "era"를 제어한다.
-# API 키는 메인 서버의 RENDER_API_KEY 하나를 사용하고, 서비스 ID만 5개 지정한다.
+# Neon 메인 서버가 별도 Render 계정의 5개 Workspace에 있는 "era" 서비스를 제어한다.
+# RENDER_API_KEY에는 보조 서버 계정의 5개 Workspace를 조회/제어할 수 있는
+# 클래식 Render API 키 하나를 설정한다. 서비스 ID는 API에서 동적으로 조회한다.
 RENDER_API_BASE = "https://api.render.com/v1"
-RENDER_COLLECTOR_SERVICE_IDS = {
-    server_id: os.getenv(f"ERA{server_id:02d}_SERVICE_ID", "").strip()
-    for server_id in range(1, TOTAL_SERVERS + 1)
-}
 
 
 def _ensure_hoga_control_table() -> None:
@@ -111,43 +108,130 @@ def _is_shared_collection_enabled() -> bool:
     return bool(value)
 
 
-def _control_render_collectors(action: str) -> None:
-    """Neon 메인 서버가 Render 5개 Workspace의 era 서비스를 제어한다."""
+def _find_render_era_services(headers: dict) -> list[dict]:
+    """API 키가 접근 가능한 별도 Render 계정의 모든 Workspace에서 era 서비스를 찾는다."""
+    url = f"{RENDER_API_BASE}/services"
+    cursor = None
+    found = []
+    seen_ids = set()
+
+    while True:
+        params = {"name": "era", "limit": 100, "includePreviews": "false"}
+        if cursor:
+            params["cursor"] = cursor
+
+        response = requests.get(url, headers=headers, params=params, timeout=20)
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise ValueError("Render 서비스 목록 응답이 배열 형식이 아닙니다.")
+
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            service = item.get("service")
+            if not isinstance(service, dict):
+                continue
+            service_id = service.get("id")
+            if str(service.get("name", "")).strip() == "era" and service_id and service_id not in seen_ids:
+                found.append(service)
+                seen_ids.add(service_id)
+
+        # Render 페이지네이션 cursor는 각 항목의 service 바깥에 있는 형제 필드다.
+        next_cursor = payload[-1].get("cursor") if payload else None
+        if not next_cursor or not payload:
+            break
+        cursor = next_cursor
+
+    return found
+
+
+def _control_render_collectors(action: str) -> bool:
+    """Neon 메인 서버가 보조 Render 계정의 era 서비스 5개를 API 키 하나로 제어한다."""
     if not HOGA_MAIN_SERVER:
-        return
+        return False
     if action not in ("resume", "suspend"):
         raise ValueError(f"지원하지 않는 Render 서비스 동작: {action}")
 
+    # 이 키는 Neon 계정 키가 아니라, 보조 서버 5개 Workspace에 접근 가능한
+    # 보조 Render 계정의 클래식 API 키다.
     api_key = os.getenv("RENDER_API_KEY", "").strip()
     if not api_key:
-        print("[호가] 메인 서버 RENDER_API_KEY 환경변수가 없습니다.", flush=True)
-        return
+        print("[호가] 보조 Render 계정의 RENDER_API_KEY 환경변수가 없습니다.", flush=True)
+        return False
 
     headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
-    for server_id, service_id in RENDER_COLLECTOR_SERVICE_IDS.items():
-        if not service_id:
-            print(f"[호가] ERA{server_id:02d}_SERVICE_ID 환경변수가 없습니다.", flush=True)
-            continue
-        url = f"{RENDER_API_BASE}/services/{service_id}/{action}"
+    try:
+        services = _find_render_era_services(headers)
+    except requests.RequestException as exc:
+        print(f"[호가] 보조 Render 서비스 목록 조회 실패: {exc}", flush=True)
+        return False
+    except (ValueError, TypeError, KeyError) as exc:
+        print(f"[호가] 보조 Render 서비스 목록 응답 오류: {exc}", flush=True)
+        return False
+
+    all_services_found = len(services) == TOTAL_SERVERS
+    if not all_services_found:
+        print(
+            f"[호가] 보조 Render 계정에서 서비스명 'era'가 {len(services)}개 조회됨 "
+            f"(기대값 {TOTAL_SERVERS}개). API 키의 Workspace 접근 범위를 확인해야 합니다.",
+            flush=True,
+        )
+        # 시작은 5개가 모두 확인된 경우에만 수행해 일부 서버만 켜지는 것을 막는다.
+        if action == "resume":
+            return False
+
+    if not services:
+        print("[호가] 제어할 보조 Render 서비스 'era'가 없습니다.", flush=True)
+        return False
+
+    all_requests_succeeded = True
+    for service in services:
+        service_id = service["id"]
+        owner_id = service.get("ownerId") or service.get("owner_id") or "workspace 미확인"
         try:
-            response = requests.post(url, headers=headers, timeout=20)
+            response = requests.post(
+                f"{RENDER_API_BASE}/services/{service_id}/{action}",
+                headers=headers,
+                timeout=20,
+            )
             if response.status_code in (200, 202):
-                print(f"[호가] era{server_id:02d} 서비스 era {action} 요청 성공 ({response.status_code})", flush=True)
+                print(
+                    f"[호가] 보조 서비스 era (Workspace {owner_id}) {action} 요청 성공 "
+                    f"({response.status_code})",
+                    flush=True,
+                )
             elif response.status_code == 409:
-                print(f"[호가] era{server_id:02d} 서비스 era: 이미 해당 상태이거나 요청 충돌 ({response.status_code})", flush=True)
+                print(
+                    f"[호가] 보조 서비스 era (Workspace {owner_id}): 이미 해당 상태 "
+                    f"또는 요청 충돌 (409)",
+                    flush=True,
+                )
             else:
-                detail = (response.text or "")[:500]
-                print(f"[호가] era{server_id:02d} 서비스 era {action} 실패 ({response.status_code}): {detail}", flush=True)
+                all_requests_succeeded = False
+                detail = (response.text or "")[:300]
+                print(
+                    f"[호가] 보조 서비스 era (Workspace {owner_id}) {action} 실패 "
+                    f"({response.status_code}): {detail}",
+                    flush=True,
+                )
         except requests.RequestException as exc:
-            print(f"[호가] era{server_id:02d} 서비스 era {action} 통신 오류: {exc}", flush=True)
+            all_requests_succeeded = False
+            print(f"[호가] 보조 서비스 era (Workspace {owner_id}) {action} API 오류: {exc}", flush=True)
+
+    return all_services_found and all_requests_succeeded
 
 
 def _start_render_collection_session() -> None:
     """토큰을 먼저 공유 DB에 준비한 다음 수집 허용 및 Render 서비스 재개."""
     try:
         get_token(ACCOUNT_ID)
+        # 보조 서버 5개가 모두 확인·재개된 뒤에만 공유 수집 상태를 ON으로 바꾼다.
+        if not _control_render_collectors("resume"):
+            _set_shared_collection_enabled(False)
+            print("[호가] 보조 서버 5개 재개 확인 실패: 공유 수집 상태를 OFF로 유지", flush=True)
+            return
         _set_shared_collection_enabled(True)
-        _control_render_collectors("resume")
     except Exception as exc:
         print(f"[호가] Render 수집 시작 준비 실패: {exc}", flush=True)
 
@@ -659,7 +743,7 @@ def _run_hoga_session(event) -> None:
                 elif event.is_set():
                     # 마지막 사용자 이탈 후 로컬 수집이 완전히 끝난 뒤 보조 서비스도 중지한다.
                     _start_render_collectors_control("suspend")
-                    print("[호가] 보조 수집 서비스 era2~era5 중지 요청", flush=True)
+                    print("[호가] 보조 수집 서비스 5개 중지 요청", flush=True)
 
 def start_hoga_client(client_id: str) -> dict:
     """첫 화면 접속이면 호가 데이터 초기화 후 수집 시작. 추가 접속은 유지."""
