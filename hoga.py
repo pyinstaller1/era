@@ -25,9 +25,9 @@ ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "0"))
 HOGA_MAIN_SERVER = os.getenv("HOGA_MAIN_SERVER", "false").strip().lower() == "true"
 TOTAL_SERVERS = 5
-MAX_WORKERS = 20
-MAX_RETRIES = 5
-RETRY_DELAY = 1.5
+MAX_WORKERS = 1
+MAX_RETRIES = 1
+RETRY_DELAY = 0.0
 REQUEST_TIMEOUT = 10.0
 
 
@@ -563,13 +563,13 @@ def set_hoga(
     codes: Optional[Iterable[str]] = None,
     account_id: str = ACCOUNT_ID,
     max_workers: int = MAX_WORKERS,
-    max_retries: int = MAX_RETRIES,
-    retry_delay: float = RETRY_DELAY,
+    max_retries: int = 1,
+    retry_delay: float = 0.0,
     stop_event=None,
     progress_start: int = 1,
     global_total: Optional[int] = None,
 ) -> dict:
-    """담당 종목 조회. 성공 건은 매 차수 즉시 저장하고 실패 건만 재시도."""
+    """담당 종목을 한 번씩 순차 조회하고 실패 종목은 해당 회차에서 제외한다."""
     target_codes = (
         [str(code).strip() for code in codes if code and str(code).strip()]
         if codes is not None
@@ -577,92 +577,39 @@ def set_hoga(
     )
     target_codes = list(dict.fromkeys(target_codes))
     if not target_codes:
-        print(f"[{now_str()}] [{account_id}] 담당 종목 없음")
         return {"total": 0, "saved": 0, "failed": []}
 
     token = get_token(account_id, stop_event=stop_event)
-    pending = list(target_codes)
-    total_saved = 0
+    succeeded = []
+    failed = []
 
-    for attempt in range(1, max_retries + 1):
-        if stop_event is not None and stop_event.is_set():
-            break
-        if not pending:
-            break
-
-        print(
-            f"[{now_str()}] [{account_id}] [{attempt}차] "
-            f"대상 {len(pending)}종목, workers={max_workers}"
-        )
-        succeeded = []
-        failed = []
-
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            future_to_code = {
-                executor.submit(fetch_single_hoga, code, token, account_id): code
-                for code in pending
-            }
-            completed = 0
-            for future in as_completed(future_to_code):
-                if stop_event is not None and stop_event.is_set():
-                    for pending_future in future_to_code:
-                        pending_future.cancel()
-                    break
-                completed += 1
-                code = future_to_code[future]
-                try:
-                    succeeded.append(future.result())
-                except Exception as exc:
-                    failed.append(code)
-                    print(f"[{account_id}] 조회 실패 [{code}]: {exc}")
-
-                if completed % 25 == 0 or completed == len(future_to_code):
-                    assigned_end = progress_start + len(target_codes) - 1
-                    global_range = (
-                        f"전체 순번 {progress_start}~{assigned_end}/{global_total}"
-                        if global_total is not None
-                        else f"전체 순번 {progress_start}~{assigned_end}"
-                    )
-                    print(
-                        f"[{account_id}] 진행 {completed}/{len(future_to_code)} "
-                        f"({global_range}, 성공 {len(succeeded)}, 실패 {len(failed)})",
-                        flush=True,
-                    )
-
-        # 해당 차수 성공 건을 먼저 저장하고, 실패 건만 다음 차수로 넘긴다.
-        if succeeded:
-            saved = save_hoga_records(succeeded)
-            total_saved += saved
-            if saved > 0:
-                global _HOGA_FIRST_DB_SAVED
-                with _HOGA_SESSION_LOCK:
-                    _HOGA_FIRST_DB_SAVED = True
-            print(f"[{account_id}] [{attempt}차] DB 저장 {saved}건", flush=True)
-
-        pending = failed
-        if pending and attempt < max_retries:
+    # 실전 수집은 반드시 종목별 순차 조회한다. 실패 종목은 재시도하지 않는다.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future_to_code = {
+            executor.submit(fetch_single_hoga, code, token, account_id): code
+            for code in target_codes
+        }
+        for future in as_completed(future_to_code):
             if stop_event is not None and stop_event.is_set():
+                for pending_future in future_to_code:
+                    pending_future.cancel()
                 break
-            print(
-                f"[{account_id}] 실패 {len(pending)}건만 "
-                f"{attempt + 1}차 재시도"
-            )
-            if stop_event is not None:
-                if stop_event.wait(retry_delay):
-                    break
-            else:
-                time.sleep(retry_delay)
+            code = future_to_code[future]
+            try:
+                succeeded.append(future.result())
+            except Exception:
+                failed.append(code)
 
-    if pending:
-        print(
-            f"[{account_id}] 최대 재시도 후 미수신 "
-            f"{len(pending)}건: {pending}"
-        )
+    total_saved = save_hoga_records(succeeded) if succeeded else 0
+    if total_saved > 0:
+        global _HOGA_FIRST_DB_SAVED
+        with _HOGA_SESSION_LOCK:
+            _HOGA_FIRST_DB_SAVED = True
 
     return {
         "total": len(target_codes),
         "saved": total_saved,
-        "failed": pending,
+        "failed": failed,
     }
 
 
@@ -672,23 +619,12 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
         print(f"[{account_id}] 배정 종목이 없어 작업을 시작하지 않습니다.")
         return
 
-    print(
-        f"[{now_str()}] [{account_id}] 반복 수집 시작: "
-        f"{len(codes)}종목, workers={MAX_WORKERS}"
-    )
-
     all_codes = get_all_kospi_codes()
     global_total = len(all_codes)
     try:
         progress_start = all_codes.index(codes[0]) + 1
     except ValueError:
         progress_start = 1
-    assigned_end = progress_start + len(codes) - 1
-    print(
-        f"[{account_id}] 담당 구간: 전체 순번 {progress_start}~{assigned_end}/{global_total}",
-        flush=True,
-    )
-
     cycle = 0
     while stop_event is None or not stop_event.is_set():
         cycle += 1
@@ -704,11 +640,11 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
             global_total=global_total,
         )
         elapsed = time.perf_counter() - started
+        server_label = f"era{SERVER_ID:02d}" if SERVER_ID > 0 else "eraPC"
         print(
-            f"[{now_str()}] [{account_id}] "
-            f"{cycle}회차 완료 | 대상 {result['total']} | "
-            f"저장 {result['saved']} | 미수신 {len(result['failed'])} | "
-            f"{elapsed:.2f}초"
+            f"[{account_id}] {server_label} {cycle}차 "
+            f"({result['total']}/{len(codes)}) {elapsed:.2f}초",
+            flush=True,
         )
         if cycle == 1:
             global _HOGA_INITIAL_COMPLETE
@@ -719,21 +655,15 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
 
 
 def run_continuous_hoga(stop_event=None) -> None:
-    """한투1 단일 계좌로 서버별 담당 종목을 10개 병렬 수집한다."""
-    print(f"[{now_str()}] [호가] run_continuous_hoga 진입", flush=True)
-    codes = initialize_account_assignments()
-
-    print("=" * 72)
-    print("한투1 단일 계좌 호가 반복 수집")
-    if os.getenv("RENDER", "").strip().lower() == "true":
-        print(f"실행 환경: Render | 서버: {SERVER_ID}/{TOTAL_SERVERS}")
-    else:
-        print("실행 환경: PC | 전체 종목 수집")
-    print(f"{ACCOUNT_ID}: 담당 {len(codes)}종목")
-    print(f"병렬 수: {MAX_WORKERS} / 서버 최대 {MAX_WORKERS}")
-    print("=" * 72)
-
-    collect_account_forever(ACCOUNT_ID, codes, stop_event)
+    """한투1 단일 계좌로 담당 종목을 순차 반복 수집한다."""
+    entered_at = datetime.now().strftime("%H:%M")
+    print(f"입장 : 호가틱 수집 시작 ({entered_at})", flush=True)
+    try:
+        codes = initialize_account_assignments()
+        collect_account_forever(ACCOUNT_ID, codes, stop_event)
+    finally:
+        exited_at = datetime.now().strftime("%H:%M")
+        print(f"퇴장 : 호가틱 수집 종료 ({exited_at})", flush=True)
 
 
 def _hoga_watchdog() -> None:
