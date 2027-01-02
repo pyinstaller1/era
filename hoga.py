@@ -25,7 +25,7 @@ ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "0"))
 HOGA_MAIN_SERVER = os.getenv("HOGA_MAIN_SERVER", "false").strip().lower() == "true"
 TOTAL_SERVERS = 5
-MAX_WORKERS = 20
+MAX_WORKERS = 1
 MAX_RETRIES = 5
 RETRY_DELAY = 1.5
 REQUEST_TIMEOUT = 10.0
@@ -72,12 +72,17 @@ def _ensure_hoga_control_table() -> None:
             CREATE TABLE IF NOT EXISTS tb_hoga_control (
                 control_key TEXT PRIMARY KEY,
                 enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                initial_complete BOOLEAN NOT NULL DEFAULT FALSE,
                 updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
             )
         """))
         conn.execute(text("""
-            INSERT INTO tb_hoga_control (control_key, enabled)
-            VALUES ('collector', FALSE)
+            ALTER TABLE tb_hoga_control
+            ADD COLUMN IF NOT EXISTS initial_complete BOOLEAN NOT NULL DEFAULT FALSE
+        """))
+        conn.execute(text("""
+            INSERT INTO tb_hoga_control (control_key, enabled, initial_complete)
+            VALUES ('collector', FALSE, FALSE)
             ON CONFLICT (control_key) DO NOTHING
         """))
 
@@ -97,6 +102,40 @@ def _set_shared_collection_enabled(enabled: bool) -> None:
     print(f"[호가] 공유 수집 상태 변경: {'ON' if enabled else 'OFF'}", flush=True)
 
 
+def _reset_shared_initial_complete() -> None:
+    """새 화면 세션 시작 시 5개 보조 서버의 최초 수집 완료 표시를 초기화한다."""
+    _ensure_hoga_control_table()
+    with db.engine.begin() as conn:
+        conn.execute(text("""
+            UPDATE tb_hoga_control
+            SET initial_complete = FALSE, updated_at = NOW()
+            WHERE control_key = 'collector'
+        """))
+
+
+def _mark_shared_initial_complete() -> None:
+    """보조 서버 중 하나라도 최초 담당 종목 수집을 마치면 공통 완료 상태를 기록한다."""
+    _ensure_hoga_control_table()
+    with db.engine.begin() as conn:
+        conn.execute(text("""
+            UPDATE tb_hoga_control
+            SET initial_complete = TRUE, updated_at = NOW()
+            WHERE control_key = 'collector'
+        """))
+    print(f"[{now_str()}] [호가] 보조 서버 최초 수집 완료 신호 공유", flush=True)
+
+
+def _is_shared_initial_complete() -> bool:
+    _ensure_hoga_control_table()
+    with db.engine.connect() as conn:
+        value = conn.execute(text("""
+            SELECT initial_complete
+            FROM tb_hoga_control
+            WHERE control_key = 'collector'
+        """)).scalar_one_or_none()
+    return bool(value)
+
+
 def _is_shared_collection_enabled() -> bool:
     """보조 서버 시작 시 메인 서버가 수집을 허용한 상태인지 확인한다."""
     _ensure_hoga_control_table()
@@ -110,6 +149,7 @@ def _is_shared_collection_enabled() -> bool:
 def _start_render_collection_session() -> None:
     """메인 서버가 공유 토큰을 준비하고 DB의 수집 허용 상태만 ON으로 변경한다."""
     try:
+        _reset_shared_initial_complete()
         get_token(ACCOUNT_ID)
         _set_shared_collection_enabled(True)
     except Exception as exc:
@@ -432,7 +472,7 @@ def set_hoga(
 
         print(
             f"[{now_str()}] [{account_id}] [{attempt}차] "
-            f"대상 {len(pending)}종목, workers={max_workers}"
+            f"대상 {len(pending)}종목, 동시 요청={max_workers}"
         )
         succeeded = []
         failed = []
@@ -514,7 +554,7 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
 
     print(
         f"[{now_str()}] [{account_id}] 반복 수집 시작: "
-        f"{len(codes)}종목, workers={MAX_WORKERS}"
+        f"{len(codes)}종목, 동시 요청={MAX_WORKERS}"
     )
 
     all_codes = get_all_kospi_codes()
@@ -555,11 +595,13 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
             with _HOGA_SESSION_LOCK:
                 _HOGA_INITIAL_DONE.add(account_id)
                 _HOGA_INITIAL_COMPLETE = True
-                print(f"[{now_str()}] [호가] 최초 전체 수집 완료", flush=True)
+                if os.getenv("RENDER", "").strip().lower() == "true" and not HOGA_MAIN_SERVER:
+                    _mark_shared_initial_complete()
+                print(f"[{now_str()}] [호가] 최초 담당 종목 수집 완료", flush=True)
 
 
 def run_continuous_hoga(stop_event=None) -> None:
-    """한투1 단일 계좌로 서버별 담당 종목을 10개 병렬 수집한다."""
+    """한투1 단일 계좌로 서버별 담당 종목을 한 종목씩 순차 수집한다."""
     print(f"[{now_str()}] [호가] run_continuous_hoga 진입", flush=True)
     codes = initialize_account_assignments()
 
@@ -570,7 +612,7 @@ def run_continuous_hoga(stop_event=None) -> None:
     else:
         print("실행 환경: PC | 전체 종목 수집")
     print(f"{ACCOUNT_ID}: 담당 {len(codes)}종목")
-    print(f"병렬 수: {MAX_WORKERS} / 서버 최대 {MAX_WORKERS}")
+    print(f"동시 요청 수: {MAX_WORKERS} / 종목별 순차 조회")
     print("=" * 72)
 
     collect_account_forever(ACCOUNT_ID, codes, stop_event)
@@ -665,10 +707,15 @@ def start_hoga_client(client_id: str) -> dict:
 
 def hoga_session_status() -> dict:
     with _HOGA_SESSION_LOCK:
+        initial_complete = (
+            _is_shared_initial_complete()
+            if HOGA_MAIN_SERVER
+            else _HOGA_INITIAL_COMPLETE
+        )
         return {
             "success": True,
             "clients": len(_HOGA_CLIENTS),
-            "initial_complete": _HOGA_INITIAL_COMPLETE,
+            "initial_complete": initial_complete,
             "first_db_saved": _HOGA_FIRST_DB_SAVED,
         }
 
