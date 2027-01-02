@@ -361,7 +361,10 @@ def get_token(account_id: str, stop_event=None) -> str:
         return shared_token
 
     # 보조 서버는 절대로 한국투자증권 토큰 발급 API를 호출하지 않는다.
-    if os.getenv("RENDER", "").strip().lower() == "true":
+    if (
+        os.getenv("RENDER", "").strip().lower() == "true"
+        and not HOGA_MAIN_SERVER
+    ):
         print(f"[{now_str()}] [{account_id}] 메인 서버의 공유 토큰 대기", flush=True)
         while True:
             if stop_event is not None and stop_event.is_set():
