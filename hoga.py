@@ -222,6 +222,19 @@ def _control_render_collectors(action: str) -> bool:
                     f"({response.status_code})",
                     flush=True,
                 )
+            elif (
+                action == "resume"
+                and response.status_code == 400
+                and "only services suspended by a user can be resumed"
+                in (response.text or "").lower()
+            ):
+                # Render의 resume API는 사용자가 직접 suspend한 서비스에만 적용된다.
+                # 이미 Live 상태인 서비스는 이 400을 반환하므로 재개 완료 상태로 취급한다.
+                print(
+                    f"[호가] 보조 서버 {server_id} 서비스 era "
+                    f"(Workspace {owner_id}) 이미 실행 가능한 상태: resume 생략",
+                    flush=True,
+                )
             else:
                 all_requests_succeeded = False
                 detail = (response.text or "")[:300]
