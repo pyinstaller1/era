@@ -52,7 +52,7 @@ _HOGA_CLIENTS = {}  # client_id -> 마지막 heartbeat 시각
 _HOGA_STOP_EVENT = None
 _HOGA_WORKER_THREAD = None
 _HOGA_WATCHDOG_THREAD = None
-_HOGA_CLIENT_TIMEOUT = 1800.0
+_HOGA_CLIENT_TIMEOUT = 20.0
 _HOGA_EMPTY_SINCE = None
 _HOGA_INITIAL_DONE = set()
 _HOGA_INITIAL_COMPLETE = False
@@ -73,8 +73,50 @@ RENDER_COLLECTOR_SERVICE_IDS = {
 }
 
 
+def _ensure_hoga_control_table() -> None:
+    """메인 서버와 보조 수집 서버가 공유하는 수집 활성 상태 테이블을 보장한다."""
+    with db.engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS tb_hoga_control (
+                control_key TEXT PRIMARY KEY,
+                enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+            )
+        """))
+        conn.execute(text("""
+            INSERT INTO tb_hoga_control (control_key, enabled)
+            VALUES ('collector', FALSE)
+            ON CONFLICT (control_key) DO NOTHING
+        """))
+
+
+def _set_shared_collection_enabled(enabled: bool) -> None:
+    """전체 Render 수집 서버가 참조하는 수집 허용 상태를 변경한다."""
+    _ensure_hoga_control_table()
+    with db.engine.begin() as conn:
+        conn.execute(
+            text("""
+                UPDATE tb_hoga_control
+                SET enabled = :enabled, updated_at = NOW()
+                WHERE control_key = 'collector'
+            """),
+            {"enabled": bool(enabled)},
+        )
+    print(f"[호가] 공유 수집 상태 변경: {'ON' if enabled else 'OFF'}", flush=True)
+
+
+def _is_shared_collection_enabled() -> bool:
+    """보조 서버 시작 시 메인 서버가 수집을 허용한 상태인지 확인한다."""
+    _ensure_hoga_control_table()
+    with db.engine.connect() as conn:
+        value = conn.execute(
+            text("SELECT enabled FROM tb_hoga_control WHERE control_key = 'collector'")
+        ).scalar_one_or_none()
+    return bool(value)
+
+
 def _control_render_collectors(action: str) -> None:
-    """메인 era만 Render API로 era2~era5를 재개하거나 중지한다."""
+    """메인 era만 Render API로 era2~era10을 재개하거나 중지한다."""
     if os.getenv("RENDER", "").strip().lower() != "true" or SERVER_ID != 1:
         return
 
@@ -563,25 +605,25 @@ def run_continuous_hoga(stop_event=None) -> None:
 
 
 def _hoga_watchdog() -> None:
-    """마지막 접속자 이탈 후 30분 동안 재접속이 없을 때 수집을 중지."""
+    """heartbeat가 끊긴 접속자를 정리하고 마지막 접속자가 없으면 즉시 수집을 중지한다."""
     global _HOGA_STOP_EVENT, _HOGA_EMPTY_SINCE
     while True:
-        time.sleep(5)
+        time.sleep(2)
         with _HOGA_SESSION_LOCK:
             now = time.monotonic()
             stale = [cid for cid, seen in _HOGA_CLIENTS.items() if now - seen > _HOGA_CLIENT_TIMEOUT]
             for cid in stale:
                 _HOGA_CLIENTS.pop(cid, None)
-            if _HOGA_CLIENTS:
-                _HOGA_EMPTY_SINCE = None
-            elif _HOGA_STOP_EVENT is not None:
-                if _HOGA_EMPTY_SINCE is None:
-                    _HOGA_EMPTY_SINCE = now
-                    print("[호가] 접속자 없음: 30분 유예 시작", flush=True)
-                elif now - _HOGA_EMPTY_SINCE >= 1800:
-                    print("[호가] 30분간 접속자 없음: 반복 수집 중지 요청", flush=True)
+                print(f"[호가] heartbeat 만료 접속자 정리: {cid}", flush=True)
+            if not _HOGA_CLIENTS and _HOGA_STOP_EVENT is not None:
+                if not _HOGA_STOP_EVENT.is_set():
+                    print("[호가] heartbeat 접속자 없음: 즉시 반복 수집 중지 요청", flush=True)
+                    _set_shared_collection_enabled(False)
                     _HOGA_STOP_EVENT.set()
-                    _HOGA_EMPTY_SINCE = None
+                _HOGA_EMPTY_SINCE = None
+            elif _HOGA_CLIENTS:
+                _HOGA_EMPTY_SINCE = None
+
 
 def _run_hoga_session(event) -> None:
     """이전 수집 스레드가 완전히 끝난 뒤 재접속자가 있으면 새 세션을 시작."""
@@ -616,6 +658,8 @@ def start_hoga_client(client_id: str) -> dict:
     if not client_id or len(client_id) > 128:
         raise ValueError("유효하지 않은 client_id입니다.")
     with _HOGA_SESSION_LOCK:
+        # 보조 서버가 재개될 때 startup에서 이 값을 확인해 명시적으로 수집을 시작한다.
+        _set_shared_collection_enabled(True)
         if _HOGA_WATCHDOG_THREAD is None or not _HOGA_WATCHDOG_THREAD.is_alive():
             _HOGA_WATCHDOG_THREAD = threading.Thread(target=_hoga_watchdog, daemon=True, name="hoga-watchdog")
             _HOGA_WATCHDOG_THREAD.start()
@@ -658,24 +702,34 @@ def heartbeat_hoga_client(client_id: str) -> dict:
         return {"success": True, "clients": len(_HOGA_CLIENTS)}
 
 def release_hoga_client(client_id: str) -> dict:
+    """페이지 이탈 접속자를 해제하고 마지막 접속자라면 즉시 전체 수집을 중지한다."""
     global _HOGA_EMPTY_SINCE
     client_id = str(client_id or "").strip()
+    if not client_id or len(client_id) > 128:
+        raise ValueError("유효하지 않은 client_id입니다.")
+
     with _HOGA_SESSION_LOCK:
         existed = client_id in _HOGA_CLIENTS
         clients_before = len(_HOGA_CLIENTS)
         _HOGA_CLIENTS.pop(client_id, None)
+        clients_after = len(_HOGA_CLIENTS)
         print(
             f"[호가] 세션 해제 처리 | client_id={client_id!r} "
             f"| registered={existed} | clients_before={clients_before} "
-            f"| clients_after={len(_HOGA_CLIENTS)}",
+            f"| clients_after={clients_after}",
             flush=True,
         )
-        if not _HOGA_CLIENTS and _HOGA_STOP_EVENT is not None and _HOGA_EMPTY_SINCE is None:
-            _HOGA_EMPTY_SINCE = time.monotonic()
-            print("[호가] 마지막 접속자 이탈: 30분 유예 시작", flush=True)
-        elif not _HOGA_CLIENTS and _HOGA_STOP_EVENT is None:
+        if not _HOGA_CLIENTS and _HOGA_STOP_EVENT is not None:
+            if not _HOGA_STOP_EVENT.is_set():
+                # DB 플래그를 먼저 OFF로 바꿔, 이후 재개되는 보조 서버도 수집하지 않게 한다.
+                _set_shared_collection_enabled(False)
+                _HOGA_STOP_EVENT.set()
+                print("[호가] 마지막 접속자 이탈: 전체 수집 즉시 중지 요청", flush=True)
+            _HOGA_EMPTY_SINCE = None
+        elif not _HOGA_CLIENTS:
+            _set_shared_collection_enabled(False)
             print("[호가] 세션 해제 완료: 실행 중인 세션 수집 워커 없음", flush=True)
-        return {"success": True, "clients": len(_HOGA_CLIENTS), "grace_period_seconds": 1800}
+        return {"success": True, "clients": clients_after, "stop_requested": clients_after == 0}
 
 
 def collect_batches(
@@ -870,28 +924,67 @@ _HOGA_STANDALONE_THREAD = None
 _HOGA_STANDALONE_ERROR = None
 
 
-@app.on_event("startup")
-def _start_standalone_collector():
-    """Render 보조 수집 서버(2~10번)만 독립적으로 호가 수집을 실행한다."""
-    global _HOGA_STANDALONE_THREAD
+def _start_standalone_collector() -> None:
+    """공유 제어값이 ON일 때만 보조 Render 서버의 담당 종목 수집을 시작한다."""
+    global _HOGA_STANDALONE_THREAD, _HOGA_STANDALONE_STOP_EVENT, _HOGA_STANDALONE_MONITOR_THREAD
 
-    if os.getenv("RENDER", "").strip().lower() != "true":
+    if os.getenv("RENDER", "").strip().lower() != "true" or SERVER_ID == 1:
         return
 
-    # 1번은 웹사이트이므로 독립 수집기를 실행하지 않는다.
-    # 1번의 호가 수집은 웹 접속자 세션 관리 기능으로만 실행한다.
-    if SERVER_ID == 1:
-        print("[호가] 1번 서버: 독립 수집기 실행 제외", flush=True)
+    if not _is_shared_collection_enabled():
+        print(f"[호가] Render {SERVER_ID}번 서버 시작: 수집 비활성 상태이므로 대기", flush=True)
         return
 
     if _HOGA_STANDALONE_THREAD is None or not _HOGA_STANDALONE_THREAD.is_alive():
+        _HOGA_STANDALONE_STOP_EVENT = threading.Event()
         _HOGA_STANDALONE_THREAD = threading.Thread(
             target=run_continuous_hoga,
-            name="hoga-collector",
+            args=(_HOGA_STANDALONE_STOP_EVENT,),
+            name=f"hoga-collector-{SERVER_ID}",
             daemon=True,
         )
+        _HOGA_STANDALONE_MONITOR_THREAD = threading.Thread(
+            target=_monitor_shared_collection_state,
+            args=(_HOGA_STANDALONE_STOP_EVENT,),
+            name=f"hoga-control-monitor-{SERVER_ID}",
+            daemon=True,
+        )
+        _HOGA_STANDALONE_MONITOR_THREAD.start()
         _HOGA_STANDALONE_THREAD.start()
-        print(f"[호가] Render {SERVER_ID}번 독립 수집 스레드 시작", flush=True)
+        print(f"[호가] Render {SERVER_ID}번 서버: 명시적 수집 허용 확인 후 담당 종목 수집 시작", flush=True)
+
+
+def _monitor_shared_collection_state(stop_event: threading.Event) -> None:
+    """메인 서버가 DB 제어값을 OFF로 바꾸면 보조 서버도 즉시 수집을 중지한다."""
+    while not stop_event.wait(2):
+        try:
+            if not _is_shared_collection_enabled():
+                print(f"[호가] Render {SERVER_ID}번 서버: 공유 중지 신호 수신", flush=True)
+                stop_event.set()
+                return
+        except Exception as exc:
+            print(f"[호가] Render {SERVER_ID}번 서버: 공유 상태 확인 오류: {exc}", flush=True)
+
+
+def _stop_standalone_collector() -> None:
+    global _HOGA_STANDALONE_STOP_EVENT
+    event = _HOGA_STANDALONE_STOP_EVENT
+    if event is not None:
+        event.set()
+        print(f"[호가] Render {SERVER_ID}번 서버: 수집 중지 요청", flush=True)
+
+
+_HOGA_STANDALONE_STOP_EVENT = None
+
+
+@app.on_event("startup")
+def _on_standalone_startup():
+    """서비스 프로세스 시작만으로 수집하지 않고, DB의 명시적 허용 상태만 확인한다."""
+    if os.getenv("RENDER", "").strip().lower() == "true" and SERVER_ID != 1:
+        try:
+            _start_standalone_collector()
+        except Exception as exc:
+            print(f"[호가] 보조 서버 시작 시 공유 수집 상태 확인 실패: {exc}", flush=True)
 
 
 @app.get("/")
