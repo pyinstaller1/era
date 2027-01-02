@@ -23,7 +23,7 @@ import db
 ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "0"))
 HOGA_MAIN_SERVER = os.getenv("HOGA_MAIN_SERVER", "false").strip().lower() == "true"
-TOTAL_SERVERS = 10
+TOTAL_SERVERS = 15
 MAX_RETRIES = 1
 RETRY_DELAY = 0.0
 REQUEST_TIMEOUT = 10.0
@@ -61,7 +61,7 @@ _HOGA_FIRST_DB_SAVED = False
 _HOGA_MAIN_SESSION_ACTIVE = False
 _HOGA_MAIN_SESSION_READY = True
 
-# Neon 메인 서버가 보조 Render 계정의 5개 Workspace를 각각 별도 API 키로 제어한다.
+# Neon 메인 서버가 보조 Render 계정의 15개 Workspace를 각각 별도 API 키로 제어한다.
 RENDER_API_BASE = "https://api.render.com/v1"
 
 
@@ -148,7 +148,7 @@ def _find_render_era_services(headers: dict) -> list[dict]:
 
 
 def _control_render_collectors(action: str) -> bool:
-    """Workspace별 API 키로 보조 Render 계정의 era 서비스 5개를 제어한다."""
+    """Workspace별 API 키로 보조 Render 계정의 era 서비스를 제어한다."""
     if not HOGA_MAIN_SERVER:
         return False
     if action != "resume":
@@ -198,7 +198,7 @@ def _control_render_collectors(action: str) -> bool:
 
         workspace_services.append((server_id, services[0], headers))
 
-    # 재개는 5개 Workspace의 서비스가 모두 확인된 경우에만 실행한다.
+    # 재개는 15개 Workspace의 서비스가 모두 확인된 경우에만 실행한다.
     if action == "resume" and not all_services_found:
         return False
 
@@ -637,7 +637,7 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
         elapsed = time.perf_counter() - started
         server_label = f"era{SERVER_ID:02d}" if SERVER_ID > 0 else "eraPC"
         print(
-            f"[{account_id}] {server_label} {cycle}차 "
+            f"[호가] {server_label} {cycle}차 "
             f"({result['total']}/{len(codes)}) {elapsed:.2f}초",
             flush=True,
         )
