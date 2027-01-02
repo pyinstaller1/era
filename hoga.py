@@ -784,7 +784,7 @@ def heartbeat_hoga_client(client_id: str) -> dict:
 
 def release_hoga_client(client_id: str) -> dict:
     """페이지 이탈 접속자를 해제하고 마지막 접속자라면 즉시 전체 수집을 중지한다."""
-    global _HOGA_EMPTY_SINCE
+    global _HOGA_EMPTY_SINCE, _HOGA_MAIN_SESSION_ACTIVE
     client_id = str(client_id or "").strip()
     if not client_id or len(client_id) > 128:
         raise ValueError("유효하지 않은 client_id입니다.")
