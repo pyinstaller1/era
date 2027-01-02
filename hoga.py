@@ -21,7 +21,7 @@ import db
 # ============================================================
 ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "1"))
-TOTAL_SERVERS = 10
+TOTAL_SERVERS = 5
 MAX_WORKERS = 20
 MAX_RETRIES = 5
 RETRY_DELAY = 1.5
@@ -58,18 +58,12 @@ _HOGA_INITIAL_DONE = set()
 _HOGA_INITIAL_COMPLETE = False
 _HOGA_FIRST_DB_SAVED = False
 
-# 메인 era(SERVER_ID=1)가 Render API로 보조 수집 서비스 era2~era5를 제어한다.
+# 메인 era01(SERVER_ID=1)이 Render API로 보조 수집 서비스 era02~era05를 제어한다.
+# 실제 Render 서비스 ID는 각 서비스의 환경변수로 설정한다.
 RENDER_API_BASE = "https://api.render.com/v1"
 RENDER_COLLECTOR_SERVICE_IDS = {
-    "era2": "srv-dcrl5qom7kps739oa5rg",
-    "era3": "srv-dcrmt42vcj2c73fqdbn0",
-    "era4": "srv-dcrndngm7kps73a02lig",
-    "era5": "srv-dcrneivb9u1s73b5v7hg",
-    "era6": "srv-dcrnnbflot8c73fpt5i0",
-    "era7": "srv-dcrr5grl550s73bn1vn0",
-    "era8": "srv-dcrr7b7b9u1s73biad8g",
-    "era9": "srv-dcrr8fijnfac739qqcig",
-    "era10": "srv-dcrr92qjnfac739qsu00",
+    f"era{server_id:02d}": os.getenv(f"ERA{server_id:02d}_SERVICE_ID", "").strip()
+    for server_id in range(2, TOTAL_SERVERS + 1)
 }
 
 
@@ -132,7 +126,19 @@ def _control_render_collectors(action: str) -> None:
         "Authorization": f"Bearer {api_key}",
         "Accept": "application/json",
     }
-    for service_name, service_id in RENDER_COLLECTOR_SERVICE_IDS.items():
+    configured_services = {
+        name: service_id
+        for name, service_id in RENDER_COLLECTOR_SERVICE_IDS.items()
+        if service_id
+    }
+    missing_services = [name for name, service_id in RENDER_COLLECTOR_SERVICE_IDS.items() if not service_id]
+    if missing_services:
+        print(
+            f"[호가] Render 서비스 ID 환경변수 미설정: {', '.join(missing_services)} "
+            f"(ERAxx_SERVICE_ID 설정 필요)",
+            flush=True,
+        )
+    for service_name, service_id in configured_services.items():
         url = f"{RENDER_API_BASE}/services/{service_id}/{action}"
         try:
             response = requests.post(url, headers=headers, timeout=20)
@@ -637,13 +643,16 @@ def _run_hoga_session(event) -> None:
                 _HOGA_STOP_EVENT = None
                 _HOGA_WORKER_THREAD = None
                 if _HOGA_CLIENTS:
+                    # 이전 수집이 종료되는 사이 재접속한 경우 공유 ON 및 보조 서버도 다시 재개한다.
+                    _set_shared_collection_enabled(True)
+                    _start_render_collectors_control("resume")
                     next_event = threading.Event()
                     _HOGA_STOP_EVENT = next_event
                     _HOGA_WORKER_THREAD = threading.Thread(
                         target=_run_hoga_session, args=(next_event,), daemon=True, name="hoga-collector"
                     )
                     _HOGA_WORKER_THREAD.start()
-                    print("[호가] 재접속자 확인: 반복 수집 재시작")
+                    print("[호가] 재접속자 확인: 전체 반복 수집 재시작", flush=True)
                 elif event.is_set():
                     # 마지막 사용자 이탈 후 로컬 수집이 완전히 끝난 뒤 보조 서비스도 중지한다.
                     _start_render_collectors_control("suspend")
@@ -922,69 +931,61 @@ def run_test(
 app = FastAPI(title="Hoga Collector", docs_url=None, redoc_url=None)
 _HOGA_STANDALONE_THREAD = None
 _HOGA_STANDALONE_ERROR = None
-
-
-def _start_standalone_collector() -> None:
-    """공유 제어값이 ON일 때만 보조 Render 서버의 담당 종목 수집을 시작한다."""
-    global _HOGA_STANDALONE_THREAD, _HOGA_STANDALONE_STOP_EVENT, _HOGA_STANDALONE_MONITOR_THREAD
-
-    if os.getenv("RENDER", "").strip().lower() != "true" or SERVER_ID == 1:
-        return
-
-    if not _is_shared_collection_enabled():
-        print(f"[호가] Render {SERVER_ID}번 서버 시작: 수집 비활성 상태이므로 대기", flush=True)
-        return
-
-    if _HOGA_STANDALONE_THREAD is None or not _HOGA_STANDALONE_THREAD.is_alive():
-        _HOGA_STANDALONE_STOP_EVENT = threading.Event()
-        _HOGA_STANDALONE_THREAD = threading.Thread(
-            target=run_continuous_hoga,
-            args=(_HOGA_STANDALONE_STOP_EVENT,),
-            name=f"hoga-collector-{SERVER_ID}",
-            daemon=True,
-        )
-        _HOGA_STANDALONE_MONITOR_THREAD = threading.Thread(
-            target=_monitor_shared_collection_state,
-            args=(_HOGA_STANDALONE_STOP_EVENT,),
-            name=f"hoga-control-monitor-{SERVER_ID}",
-            daemon=True,
-        )
-        _HOGA_STANDALONE_MONITOR_THREAD.start()
-        _HOGA_STANDALONE_THREAD.start()
-        print(f"[호가] Render {SERVER_ID}번 서버: 명시적 수집 허용 확인 후 담당 종목 수집 시작", flush=True)
-
-
-def _monitor_shared_collection_state(stop_event: threading.Event) -> None:
-    """메인 서버가 DB 제어값을 OFF로 바꾸면 보조 서버도 즉시 수집을 중지한다."""
-    while not stop_event.wait(2):
-        try:
-            if not _is_shared_collection_enabled():
-                print(f"[호가] Render {SERVER_ID}번 서버: 공유 중지 신호 수신", flush=True)
-                stop_event.set()
-                return
-        except Exception as exc:
-            print(f"[호가] Render {SERVER_ID}번 서버: 공유 상태 확인 오류: {exc}", flush=True)
-
-
-def _stop_standalone_collector() -> None:
-    global _HOGA_STANDALONE_STOP_EVENT
-    event = _HOGA_STANDALONE_STOP_EVENT
-    if event is not None:
-        event.set()
-        print(f"[호가] Render {SERVER_ID}번 서버: 수집 중지 요청", flush=True)
-
-
 _HOGA_STANDALONE_STOP_EVENT = None
+_HOGA_STANDALONE_MONITOR_THREAD = None
+
+
+def _standalone_collection_supervisor() -> None:
+    """보조 서버는 서비스 시작만으로 수집하지 않고 공유 ON/OFF 상태를 감시한다."""
+    global _HOGA_STANDALONE_THREAD, _HOGA_STANDALONE_STOP_EVENT
+
+    while True:
+        try:
+            enabled = _is_shared_collection_enabled()
+            worker_alive = bool(_HOGA_STANDALONE_THREAD and _HOGA_STANDALONE_THREAD.is_alive())
+
+            if enabled and not worker_alive:
+                _HOGA_STANDALONE_STOP_EVENT = threading.Event()
+                _HOGA_STANDALONE_THREAD = threading.Thread(
+                    target=run_continuous_hoga,
+                    args=(_HOGA_STANDALONE_STOP_EVENT,),
+                    name=f"hoga-collector-{SERVER_ID}",
+                    daemon=True,
+                )
+                _HOGA_STANDALONE_THREAD.start()
+                print(
+                    f"[호가] Render {SERVER_ID}번 서버: 공유 ON 확인, 담당 종목 수집 시작",
+                    flush=True,
+                )
+            elif not enabled and worker_alive:
+                if _HOGA_STANDALONE_STOP_EVENT is not None:
+                    _HOGA_STANDALONE_STOP_EVENT.set()
+                    print(
+                        f"[호가] Render {SERVER_ID}번 서버: 공유 OFF 확인, 수집 중지 요청",
+                        flush=True,
+                    )
+        except Exception as exc:
+            print(f"[호가] Render {SERVER_ID}번 서버 제어 상태 확인 오류: {exc}", flush=True)
+
+        time.sleep(2)
 
 
 @app.on_event("startup")
 def _on_standalone_startup():
-    """서비스 프로세스 시작만으로 수집하지 않고, DB의 명시적 허용 상태만 확인한다."""
+    """보조 서버는 시작 시 수집하지 않고, 공유 제어 상태 감시만 시작한다."""
+    global _HOGA_STANDALONE_MONITOR_THREAD
     if os.getenv("RENDER", "").strip().lower() == "true" and SERVER_ID != 1:
-        try:
-            _start_standalone_collector()
-        except Exception as exc:
-            print(f"[호가] 보조 서버 시작 시 공유 수집 상태 확인 실패: {exc}", flush=True)
+        if _HOGA_STANDALONE_MONITOR_THREAD is None or not _HOGA_STANDALONE_MONITOR_THREAD.is_alive():
+            _HOGA_STANDALONE_MONITOR_THREAD = threading.Thread(
+                target=_standalone_collection_supervisor,
+                name=f"hoga-control-supervisor-{SERVER_ID}",
+                daemon=True,
+            )
+            _HOGA_STANDALONE_MONITOR_THREAD.start()
+            print(
+                f"[호가] Render {SERVER_ID}번 서버 시작: 수집하지 않고 공유 제어 상태 대기",
+                flush=True,
+            )
 
 
 @app.get("/")
