@@ -23,7 +23,7 @@ import db
 ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "0"))
 HOGA_MAIN_SERVER = os.getenv("HOGA_MAIN_SERVER", "false").strip().lower() == "true"
-TOTAL_SERVERS = 5
+TOTAL_SERVERS = 10
 MAX_RETRIES = 1
 RETRY_DELAY = 0.0
 REQUEST_TIMEOUT = 10.0
