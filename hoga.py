@@ -146,10 +146,18 @@ def _is_shared_collection_enabled() -> bool:
     return bool(value)
 
 
+def _clear_hoga_table_once() -> None:
+    """새 화면 세션 시작 시 메인 서버에서 tb_hoga 전체 데이터를 한 번 비운다."""
+    with db.engine.begin() as conn:
+        result = conn.execute(text("DELETE FROM tb_hoga"))
+    print(f"[{now_str()}] [호가] 최초 접속: tb_hoga 전체 DELETE 완료 ({result.rowcount}건)", flush=True)
+
+
 def _start_render_collection_session() -> None:
-    """메인 서버가 공유 토큰을 준비하고 DB의 수집 허용 상태만 ON으로 변경한다."""
+    """메인 서버가 호가 데이터를 한 번 비우고 토큰 준비 후 공유 수집 상태를 ON으로 변경한다."""
     try:
         _reset_shared_initial_complete()
+        _clear_hoga_table_once()
         get_token(ACCOUNT_ID)
         _set_shared_collection_enabled(True)
     except Exception as exc:
