@@ -179,7 +179,7 @@
     let stAbortController = null;
 
     document.addEventListener("DOMContentLoaded", function() {
-        loadData(currentMode);
+        // 최초 조회는 세션 시작 및 DB 초기화 완료 신호를 받은 뒤 수행한다.
 
         const checkAll = document.getElementById('check-all-stocks');
         if (checkAll) {
@@ -415,24 +415,29 @@
                 postSession('/api/hoga/session/heartbeat');
             }, 5000);
 
-            if (startResult.new_session) {
-                const notice = document.getElementById('hoga-init-notice');
-                if (notice) notice.style.display = 'block';
-                const pollTimer = setInterval(async () => {
-                    try {
-                        const response = await fetch('/api/hoga/session/status', { cache: 'no-store' });
-                        if (!response.ok) return;
-                        const status = await response.json();
-                        if (status.first_db_saved || status.initial_complete) {
-                            clearInterval(pollTimer);
-                            if (notice) notice.style.display = 'none';
-                            return;
-                        }
-                        // 최초 DB 저장 전까지만 10초마다 화면 데이터를 다시 조회한다.
+            const notice = document.getElementById('hoga-init-notice');
+            if (notice) notice.style.display = 'block';
+            let dataLoaded = false;
+            const pollTimer = setInterval(async () => {
+                try {
+                    const response = await fetch('/api/hoga/session/status', { cache: 'no-store' });
+                    if (!response.ok) return;
+                    const status = await response.json();
+                    // 메인 서버의 DELETE 완료 전에는 /st_hoga_data를 호출하지 않는다.
+                    if (!dataLoaded && status.session_ready) {
+                        dataLoaded = true;
                         loadData(currentMode);
-                    } catch (_) {}
-                }, 10000);
-            }
+                    }
+                    if (status.initial_complete) {
+                        clearInterval(pollTimer);
+                        if (!dataLoaded && status.session_ready) {
+                            dataLoaded = true;
+                            loadData(currentMode);
+                        }
+                        if (notice) notice.style.display = 'none';
+                    }
+                } catch (_) {}
+            }, 1000);
         }
     }
 
