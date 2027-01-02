@@ -150,7 +150,7 @@ def _control_render_collectors(action: str) -> bool:
     """Workspace별 API 키로 보조 Render 계정의 era 서비스 5개를 제어한다."""
     if not HOGA_MAIN_SERVER:
         return False
-    if action not in ("resume", "suspend"):
+    if action != "resume":
         raise ValueError(f"지원하지 않는 Render 서비스 동작: {action}")
 
     # 각 API 키는 해당 Workspace의 서비스만 조회·제어할 수 있다.
@@ -268,11 +268,11 @@ def _start_render_collection_session() -> None:
 
 
 def _stop_render_collection_session() -> None:
-    """공유 수집 상태를 먼저 OFF로 바꾸고 Render 서비스들을 중지."""
-    try:
-        _set_shared_collection_enabled(False)
-    finally:
-        _control_render_collectors("suspend")
+    """공유 수집 상태만 OFF로 바꾸어 보조 서버의 수집 worker를 중지한다.
+
+    Render Web Service 자체는 계속 실행 상태로 유지한다.
+    """
+    _set_shared_collection_enabled(False)
 
 
 def _start_render_collectors_control(action: str) -> None:
@@ -737,7 +737,7 @@ def _hoga_watchdog() -> None:
                 print(f"[호가] heartbeat 만료 접속자 정리: {cid}", flush=True)
             if not _HOGA_CLIENTS and HOGA_MAIN_SERVER and _HOGA_MAIN_SESSION_ACTIVE:
                 _HOGA_MAIN_SESSION_ACTIVE = False
-                _start_render_collectors_control("suspend")
+                _start_render_collectors_control("stop")
                 _HOGA_EMPTY_SINCE = None
             elif not _HOGA_CLIENTS and _HOGA_STOP_EVENT is not None:
                 if not _HOGA_STOP_EVENT.is_set():
@@ -772,9 +772,8 @@ def _run_hoga_session(event) -> None:
                     _HOGA_WORKER_THREAD.start()
                     print("[호가] 재접속자 확인: 전체 반복 수집 재시작", flush=True)
                 elif event.is_set():
-                    # 마지막 사용자 이탈 후 로컬 수집이 완전히 끝난 뒤 보조 서비스도 중지한다.
-                    _start_render_collectors_control("suspend")
-                    print("[호가] 보조 수집 서비스 5개 중지 요청", flush=True)
+                    # 마지막 사용자 이탈 후 공유 OFF 상태로 보조 수집 worker만 중지한다.
+                    print("[호가] 보조 서버 서비스는 유지하고 수집 worker만 중지", flush=True)
 
 def start_hoga_client(client_id: str) -> dict:
     """첫 화면 접속이면 호가 데이터 초기화 후 수집 시작. 추가 접속은 유지."""
@@ -853,7 +852,7 @@ def release_hoga_client(client_id: str) -> dict:
         if not _HOGA_CLIENTS and HOGA_MAIN_SERVER:
             if _HOGA_MAIN_SESSION_ACTIVE:
                 _HOGA_MAIN_SESSION_ACTIVE = False
-                _start_render_collectors_control("suspend")
+                _start_render_collectors_control("stop")
             _HOGA_EMPTY_SINCE = None
         elif not _HOGA_CLIENTS and _HOGA_STOP_EVENT is not None:
             if not _HOGA_STOP_EVENT.is_set():
