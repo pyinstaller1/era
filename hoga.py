@@ -554,9 +554,8 @@ def initialize_account_assignments() -> list[str]:
     assigned_codes = all_codes[start:start + size]
 
     print(
-        f"[호가] 실행 환경: Render | 서버 {SERVER_ID}/{TOTAL_SERVERS} 담당 종목 "
-        f"{len(assigned_codes)}개 (전체 {len(all_codes)}개, "
-        f"목록 순번 {start + 1}~{start + len(assigned_codes)})",
+        f"[호가] era{SERVER_ID:02d} {start + 1}~{start + len(assigned_codes)} "
+        f"({len(assigned_codes)}건 담당)",
         flush=True,
     )
     return assigned_codes
@@ -1027,10 +1026,6 @@ def _standalone_collection_supervisor() -> None:
                     daemon=True,
                 )
                 _HOGA_STANDALONE_THREAD.start()
-                print(
-                    f"[호가] Render {SERVER_ID}번 서버: 공유 ON 확인, 담당 종목 수집 시작",
-                    flush=True,
-                )
             elif not enabled and worker_alive:
                 if _HOGA_STANDALONE_STOP_EVENT is not None:
                     _HOGA_STANDALONE_STOP_EVENT.set()
@@ -1057,7 +1052,7 @@ def _on_standalone_startup():
             )
             _HOGA_STANDALONE_MONITOR_THREAD.start()
             print(
-                f"[호가] Render {SERVER_ID}번 서버 시작: 수집하지 않고 공유 제어 상태 대기",
+                f"[호가] era{SERVER_ID:02d} 가동중 : 수집하지 않고 대기",
                 flush=True,
             )
 
