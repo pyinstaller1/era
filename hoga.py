@@ -23,7 +23,7 @@ import db
 ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "0"))
 HOGA_MAIN_SERVER = os.getenv("HOGA_MAIN_SERVER", "false").strip().lower() == "true"
-TOTAL_SERVERS = 15
+TOTAL_SERVERS = 20
 MAX_RETRIES = 1
 RETRY_DELAY = 0.0
 REQUEST_TIMEOUT = 10.0
@@ -61,7 +61,7 @@ _HOGA_FIRST_DB_SAVED = False
 _HOGA_MAIN_SESSION_ACTIVE = False
 _HOGA_MAIN_SESSION_READY = True
 
-# Neon 메인 서버가 보조 Render 계정의 15개 Workspace를 각각 별도 API 키로 제어한다.
+# Neon 메인 서버가 보조 Render 계정의 20개 Workspace를 각각 별도 API 키로 제어한다.
 RENDER_API_BASE = "https://api.render.com/v1"
 
 
@@ -198,7 +198,7 @@ def _control_render_collectors(action: str) -> bool:
 
         workspace_services.append((server_id, services[0], headers))
 
-    # 재개는 15개 Workspace의 서비스가 모두 확인된 경우에만 실행한다.
+    # 재개는 20개 Workspace의 서비스가 모두 확인된 경우에만 실행한다.
     if action == "resume" and not all_services_found:
         return False
 
