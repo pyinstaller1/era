@@ -1,4 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import json
@@ -25,7 +24,6 @@ ACCOUNT_ID = "hantu001"
 SERVER_ID = int(os.getenv("SERVER_ID", "0"))
 HOGA_MAIN_SERVER = os.getenv("HOGA_MAIN_SERVER", "false").strip().lower() == "true"
 TOTAL_SERVERS = 5
-MAX_WORKERS = 1
 MAX_RETRIES = 1
 RETRY_DELAY = 0.0
 REQUEST_TIMEOUT = 10.0
@@ -74,12 +72,14 @@ def _ensure_hoga_control_table() -> None:
             CREATE TABLE IF NOT EXISTS tb_hoga_control (
                 control_key TEXT PRIMARY KEY,
                 enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                initial_complete BOOLEAN NOT NULL DEFAULT FALSE,
                 updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
             )
         """))
+        conn.execute(text("ALTER TABLE tb_hoga_control ADD COLUMN IF NOT EXISTS initial_complete BOOLEAN NOT NULL DEFAULT FALSE"))
         conn.execute(text("""
-            INSERT INTO tb_hoga_control (control_key, enabled)
-            VALUES ('collector', FALSE)
+            INSERT INTO tb_hoga_control (control_key, enabled, initial_complete)
+            VALUES ('collector', FALSE, FALSE)
             ON CONFLICT (control_key) DO NOTHING
         """))
 
@@ -269,6 +269,9 @@ def _start_render_collection_session() -> None:
     try:
         _HOGA_MAIN_SESSION_READY = False
         _set_shared_collection_enabled(False)
+        _ensure_hoga_control_table()
+        with db.engine.begin() as conn:
+            conn.execute(text("UPDATE tb_hoga_control SET initial_complete = FALSE, updated_at = NOW() WHERE control_key = 'collector'"))
         _clear_hoga_table_once()
         get_token(ACCOUNT_ID)
         _set_shared_collection_enabled(True)
@@ -562,7 +565,6 @@ def initialize_account_assignments() -> list[str]:
 def set_hoga(
     codes: Optional[Iterable[str]] = None,
     account_id: str = ACCOUNT_ID,
-    max_workers: int = MAX_WORKERS,
     max_retries: int = 1,
     retry_delay: float = 0.0,
     stop_event=None,
@@ -583,22 +585,14 @@ def set_hoga(
     succeeded = []
     failed = []
 
-    # 실전 수집은 반드시 종목별 순차 조회한다. 실패 종목은 재시도하지 않는다.
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future_to_code = {
-            executor.submit(fetch_single_hoga, code, token, account_id): code
-            for code in target_codes
-        }
-        for future in as_completed(future_to_code):
-            if stop_event is not None and stop_event.is_set():
-                for pending_future in future_to_code:
-                    pending_future.cancel()
-                break
-            code = future_to_code[future]
-            try:
-                succeeded.append(future.result())
-            except Exception:
-                failed.append(code)
+    # 실전 수집은 종목별 순차 조회한다. 실패 종목은 재시도하지 않는다.
+    for code in target_codes:
+        if stop_event is not None and stop_event.is_set():
+            break
+        try:
+            succeeded.append(fetch_single_hoga(code, token, account_id))
+        except Exception:
+            failed.append(code)
 
     total_saved = save_hoga_records(succeeded) if succeeded else 0
     if total_saved > 0:
@@ -632,7 +626,6 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
         result = set_hoga(
             codes=codes,
             account_id=account_id,
-            max_workers=MAX_WORKERS,
             max_retries=MAX_RETRIES,
             retry_delay=RETRY_DELAY,
             stop_event=stop_event,
@@ -651,7 +644,11 @@ def collect_account_forever(account_id: str, codes: list[str], stop_event=None) 
             with _HOGA_SESSION_LOCK:
                 _HOGA_INITIAL_DONE.add(account_id)
                 _HOGA_INITIAL_COMPLETE = True
-                print(f"[{now_str()}] [호가] 최초 전체 수집 완료", flush=True)
+                if SERVER_ID > 0:
+                    _ensure_hoga_control_table()
+                    with db.engine.begin() as conn:
+                        conn.execute(text("UPDATE tb_hoga_control SET initial_complete = TRUE, updated_at = NOW() WHERE control_key = 'collector'"))
+                print(f"[{now_str()}] [호가] 최초 담당 종목 수집 완료", flush=True)
 
 
 def run_continuous_hoga(stop_event=None) -> None:
@@ -759,10 +756,21 @@ def start_hoga_client(client_id: str) -> dict:
 
 def hoga_session_status() -> dict:
     with _HOGA_SESSION_LOCK:
+        initial_complete = _HOGA_INITIAL_COMPLETE
+        if HOGA_MAIN_SERVER:
+            try:
+                _ensure_hoga_control_table()
+                with db.engine.connect() as conn:
+                    initial_complete = bool(conn.execute(text(
+                        "SELECT initial_complete FROM tb_hoga_control WHERE control_key = 'collector'"
+                    )).scalar_one_or_none())
+            except Exception as exc:
+                print(f"[호가] 최초 수집 상태 조회 실패: {exc}", flush=True)
+                initial_complete = False
         return {
             "success": True,
             "clients": len(_HOGA_CLIENTS),
-            "initial_complete": _HOGA_INITIAL_COMPLETE,
+            "initial_complete": initial_complete,
             "first_db_saved": _HOGA_FIRST_DB_SAVED,
             "session_ready": (not HOGA_MAIN_SERVER) or _HOGA_MAIN_SESSION_READY,
         }
@@ -814,7 +822,6 @@ def release_hoga_client(client_id: str) -> dict:
 def collect_batches(
     batch_size: int = 300,
     batch_count: int = 1,
-    max_workers: int = MAX_WORKERS,
     max_retries: int = MAX_RETRIES,
     retry_delay: float = RETRY_DELAY,
 ):
@@ -827,7 +834,6 @@ def collect_batches(
         set_hoga(
             codes=chunk,
             account_id=ACCOUNT_ID,
-            max_workers=max_workers,
             max_retries=max_retries,
             retry_delay=retry_delay,
         )
@@ -938,7 +944,6 @@ def run_test(
     refresh_hoga=REFRESH_HOGA,
     batch_size=BATCH_SIZE,
     batch_count=BATCH_COUNT,
-    max_workers=MAX_WORKERS,
     max_retries=MAX_RETRIES,
     retry_delay=RETRY_DELAY,
     show_raw_sample=SHOW_RAW_SAMPLE,
@@ -952,7 +957,6 @@ def run_test(
         collect_batches(
             batch_size=batch_size,
             batch_count=batch_count,
-            max_workers=max_workers,
             max_retries=max_retries,
             retry_delay=retry_delay,
         )
